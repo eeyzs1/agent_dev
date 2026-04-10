@@ -1,0 +1,99 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://ai-rnd.system/schemas/tcd/v1.0",
+  "title": "TCD Document Schema",
+  "description": "Unified Document Schema for Test Case Documents",
+  "type": "object",
+  "required": ["document_type", "metadata"],
+  "properties": {
+    "document_type": {
+      "type": "string",
+      "const": "TCD"
+    },
+    "metadata": {
+      "type": "object",
+      "required": ["id", "title", "author"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^TCD-[a-zA-Z0-9_-]+-\\d+$"
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "author": { "type": "string", "minLength": 1 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "linked_prd": {
+          "type": ["string", "null"],
+          "pattern": "^PRD-[a-zA-Z0-9_-]+-\\d+$"
+        },
+        "linked_tdd": {
+          "type": ["string", "null"],
+          "pattern": "^TDD-[a-zA-Z0-9_-]+-\\d+$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$",
+          "default": "0.1.0"
+        },
+        "lock_holder": { "type": ["string", "null"] },
+        "last_modified_by": { "type": ["string", "null"] }
+      }
+    },
+    "test_suites": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "type": {
+            "type": "string",
+            "enum": ["unit", "integration", "e2e", "performance"],
+            "default": "unit"
+          },
+          "coverage_target": {
+            "type": "number",
+            "minimum": 0.0,
+            "maximum": 1.0,
+            "default": 0.8
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "title"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^TC-\\d+$"
+                },
+                "title": { "type": "string", "minLength": 1 },
+                "preconditions": { "type": "string" },
+                "steps": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["action"],
+                    "properties": {
+                      "action": { "type": "string", "minLength": 1 },
+                      "expected": { "type": "string" }
+                    }
+                  }
+                },
+                "priority": {
+                  "type": "string",
+                  "enum": ["P0", "P1", "P2"],
+                  "default": "P1"
+                },
+                "linked_requirement": {
+                  "type": ["string", "null"],
+                  "pattern": "^REQ-\\d+$"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,63 @@
+[project]
+name = "ai-rnd-system"
+version = "0.1.0"
+description = "AI-Driven R&D System - AI驱动的全流程研发体系"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.6",
+    "jsonschema>=4.21",
+    "pyyaml>=6.0",
+    "python-dateutil>=2.8",
+    "click>=8.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=4.1",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.3",
+    "mypy>=1.8",
+    "bandit>=1.7",
+]
+adapters = [
+    "python-docx>=1.1",
+    "openpyxl>=3.1",
+    "atlassian-python-api>=3.41",
+    "beautifulsoup4>=4.12",
+    "markdown>=3.5",
+]
+rag = [
+    "llama-index>=0.10",
+    "pymilvus>=2.4",
+]
+infra = [
+    "redis>=5.0",
+    "kafka-python>=2.0",
+    "fastapi>=0.110",
+    "uvicorn>=0.27",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "-v --tb=short"
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.backends._legacy:_Backend"

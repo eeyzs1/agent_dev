@@ -1,0 +1,236 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+from src.agents.base import BaseAgent, AgentContext, AgentResult, ToolRegistry
+
+
+@dataclass
+class ReviewIssue:
+    dimension: str = ""
+    severity: str = ""
+    file: str = ""
+    line: int = 0
+    message: str = ""
+    suggestion: str = ""
+
+
+@dataclass
+class ReviewResult:
+    issues: list[ReviewIssue] = field(default_factory=list)
+    quality_score: float = 0.0
+    dimension_scores: dict[str, float] = field(default_factory=dict)
+    summary: str = ""
+
+
+SECURITY_PATTERNS: list[dict[str, Any]] = [
+    {"pattern": "password", "check": "hardcoded", "severity": "critical", "message": "Possible hardcoded password"},
+    {"pattern": "secret", "check": "hardcoded", "severity": "critical", "message": "Possible hardcoded secret"},
+    {"pattern": "api_key", "check": "hardcoded", "severity": "critical", "message": "Possible hardcoded API key"},
+    {"pattern": "token", "check": "hardcoded", "severity": "major", "message": "Possible hardcoded token"},
+    {"pattern": "SELECT.*FROM", "check": "sql_injection", "severity": "critical", "message": "Possible SQL injection vulnerability"},
+    {"pattern": "eval\\(", "check": "code_injection", "severity": "critical", "message": "Use of eval() is a security risk"},
+    {"pattern": "exec\\(", "check": "code_injection", "severity": "critical", "message": "Use of exec() is a security risk"},
+    {"pattern": "subprocess", "check": "command_injection", "severity": "major", "message": "Subprocess call, verify input sanitization"},
+]
+
+CORRECTNESS_PATTERNS: list[dict[str, Any]] = [
+    {"pattern": "TODO", "severity": "minor", "message": "TODO comment found"},
+    {"pattern": "FIXME", "severity": "major", "message": "FIXME comment indicates known issue"},
+    {"pattern": "HACK", "severity": "major", "message": "HACK comment indicates workaround"},
+    {"pattern": r"^\s*pass\s*$", "severity": "minor", "message": "Empty implementation (pass statement)", "flags": ["MULTILINE"]},
+    {"pattern": "except\\s*:", "severity": "major", "message": "Bare except clause, catch specific exceptions"},
+    {"pattern": "except Exception", "severity": "minor", "message": "Broad exception catch, consider being more specific"},
+]
+
+PERFORMANCE_PATTERNS: list[dict[str, Any]] = [
+    {"pattern": "for.*in.*\\.query\\(", "severity": "minor", "message": "Possible N+1 query pattern"},
+    {"pattern": "sleep\\(", "severity": "minor", "message": "Hardcoded sleep, consider async approach"},
+    {"pattern": "\\.all\\(\\)", "severity": "minor", "message": "Loading all records, consider pagination"},
+]
+
+SEVERITY_SCORES: dict[str, float] = {
+    "critical": -3.0,
+    "major": -1.5,
+    "minor": -0.5,
+    "info": 0.0,
+}
+
+
+class CodeReviewAgent(BaseAgent):
+    agent_type = "code_review"
+    description = "Reviews code for correctness, security, performance, maintainability, and consistency"
+
+    review_dimensions = ["correctness", "security", "performance", "maintainability", "consistency"]
+
+    def __init__(self, llm_client: Any = None, tool_registry: Optional[ToolRegistry] = None) -> None:
+        super().__init__(llm_client=llm_client, tool_registry=tool_registry)
+
+    def process(self, input_data: Any, context: AgentContext) -> AgentResult:
+        if isinstance(input_data, dict):
+            diff = input_data.get("diff", "")
+            files = input_data.get("files", [])
+        else:
+            diff = str(input_data) if input_data else ""
+            files = []
+
+        if not diff and not files:
+            return AgentResult(success=False, errors=["No code diff or files provided for review"])
+
+        all_issues: list[ReviewIssue] = []
+
+        all_issues.extend(self._review_security(diff, files))
+        all_issues.extend(self._review_correctness(diff, files))
+        all_issues.extend(self._review_performance(diff, files))
+        all_issues.extend(self._review_maintainability(diff, files))
+
+        dimension_scores = self._calculate_dimension_scores(all_issues)
+        quality_score = self._calculate_quality_score(dimension_scores)
+
+        result = ReviewResult(
+            issues=all_issues,
+            quality_score=quality_score,
+            dimension_scores=dimension_scores,
+            summary=self._generate_summary(all_issues, quality_score),
+        )
+
+        return AgentResult(
+            success=True,
+            output=result,
+            metrics={
+                "quality_score": quality_score,
+                "issue_count": float(len(all_issues)),
+                "critical_count": float(sum(1 for i in all_issues if i.severity == "critical")),
+                "major_count": float(sum(1 for i in all_issues if i.severity == "major")),
+                "minor_count": float(sum(1 for i in all_issues if i.severity == "minor")),
+            },
+        )
+
+    def _review_security(self, diff: str, files: list[Any]) -> list[ReviewIssue]:
+        issues: list[ReviewIssue] = []
+        import re
+
+        content = diff
+        if isinstance(files, list):
+            for f in files:
+                if isinstance(f, dict):
+                    content += "\n" + f.get("content", "")
+
+        for pattern_def in SECURITY_PATTERNS:
+            matches = re.finditer(pattern_def["pattern"], content, re.IGNORECASE)
+            for match in matches:
+                line_num = content[:match.start()].count("\n") + 1
+                issues.append(ReviewIssue(
+                    dimension="security",
+                    severity=pattern_def["severity"],
+                    line=line_num,
+                    message=pattern_def["message"],
+                    suggestion=f"Review and fix {pattern_def['check']} issue",
+                ))
+
+        return issues
+
+    def _review_correctness(self, diff: str, files: list[Any]) -> list[ReviewIssue]:
+        issues: list[ReviewIssue] = []
+        import re
+
+        for pattern_def in CORRECTNESS_PATTERNS:
+            flags = re.IGNORECASE
+            if "flags" in pattern_def:
+                for flag_name in pattern_def["flags"]:
+                    if flag_name == "MULTILINE":
+                        flags |= re.MULTILINE
+            matches = re.finditer(pattern_def["pattern"], diff, flags)
+            for match in matches:
+                line_num = diff[:match.start()].count("\n") + 1
+                issues.append(ReviewIssue(
+                    dimension="correctness",
+                    severity=pattern_def["severity"],
+                    line=line_num,
+                    message=pattern_def["message"],
+                ))
+
+        return issues
+
+    def _review_performance(self, diff: str, files: list[Any]) -> list[ReviewIssue]:
+        issues: list[ReviewIssue] = []
+        import re
+
+        for pattern_def in PERFORMANCE_PATTERNS:
+            matches = re.finditer(pattern_def["pattern"], diff, re.IGNORECASE)
+            for match in matches:
+                line_num = diff[:match.start()].count("\n") + 1
+                issues.append(ReviewIssue(
+                    dimension="performance",
+                    severity=pattern_def["severity"],
+                    line=line_num,
+                    message=pattern_def["message"],
+                ))
+
+        return issues
+
+    def _review_maintainability(self, diff: str, files: list[Any]) -> list[ReviewIssue]:
+        issues: list[ReviewIssue] = []
+        lines = diff.split("\n")
+
+        for i, line in enumerate(lines, 1):
+            stripped = line.strip()
+            if len(stripped) > 120:
+                issues.append(ReviewIssue(
+                    dimension="maintainability",
+                    severity="minor",
+                    line=i,
+                    message=f"Line too long ({len(stripped)} chars)",
+                    suggestion="Break into multiple lines",
+                ))
+
+        if diff.count("\n") > 500:
+            issues.append(ReviewIssue(
+                dimension="maintainability",
+                severity="minor",
+                message="Large diff, consider breaking into smaller changes",
+            ))
+
+        return issues
+
+    def _calculate_dimension_scores(self, issues: list[ReviewIssue]) -> dict[str, float]:
+        scores: dict[str, float] = {d: 10.0 for d in self.review_dimensions}
+
+        for issue in issues:
+            dim = issue.dimension
+            if dim in scores:
+                penalty = SEVERITY_SCORES.get(issue.severity, 0.0)
+                scores[dim] = max(0.0, scores[dim] + penalty)
+
+        return scores
+
+    def _calculate_quality_score(self, dimension_scores: dict[str, float]) -> float:
+        if not dimension_scores:
+            return 0.0
+        weights = {
+            "correctness": 0.3,
+            "security": 0.3,
+            "performance": 0.15,
+            "maintainability": 0.15,
+            "consistency": 0.1,
+        }
+        total = sum(dimension_scores.get(d, 0.0) * w for d, w in weights.items())
+        return round(total, 1)
+
+    def _generate_summary(self, issues: list[ReviewIssue], quality_score: float) -> str:
+        critical = sum(1 for i in issues if i.severity == "critical")
+        major = sum(1 for i in issues if i.severity == "major")
+        minor = sum(1 for i in issues if i.severity == "minor")
+
+        parts = [f"Quality Score: {quality_score}/10"]
+        if critical:
+            parts.append(f"⚠️ {critical} critical issues must be fixed")
+        if major:
+            parts.append(f"🔧 {major} major issues should be addressed")
+        if minor:
+            parts.append(f"💡 {minor} minor suggestions")
+        if not issues:
+            parts.append("✅ No issues found")
+
+        return " | ".join(parts)

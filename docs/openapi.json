@@ -1,0 +1,421 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "AI-Driven R&D System API",
+    "description": "AI驱动的全流程研发体系 API",
+    "version": "0.1.0"
+  },
+  "servers": [
+    {"url": "http://localhost:8000/api/v1", "description": "Development"}
+  ],
+  "paths": {
+    "/documents": {
+      "post": {
+        "summary": "Create UDS document",
+        "operationId": "createDocument",
+        "tags": ["Documents"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/UDSDocumentInput"}
+            }
+          }
+        },
+        "responses": {
+          "201": {"description": "Document created", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UDSDocument"}}}},
+          "400": {"description": "Validation error"}
+        }
+      },
+      "get": {
+        "summary": "List documents",
+        "operationId": "listDocuments",
+        "tags": ["Documents"],
+        "parameters": [
+          {"name": "type", "in": "query", "schema": {"type": "string", "enum": ["PRD", "TDD", "TCD"]}},
+          {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["draft", "review", "approved"]}},
+          {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 20}},
+          {"name": "offset", "in": "query", "schema": {"type": "integer", "default": 0}}
+        ],
+        "responses": {
+          "200": {"description": "List of documents", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/UDSDocument"}}}}}
+        }
+      }
+    },
+    "/documents/{document_id}": {
+      "get": {
+        "summary": "Get document by ID",
+        "operationId": "getDocument",
+        "tags": ["Documents"],
+        "parameters": [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Document found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UDSDocument"}}}},
+          "404": {"description": "Document not found"}
+        }
+      },
+      "put": {
+        "summary": "Update document",
+        "operationId": "updateDocument",
+        "tags": ["Documents"],
+        "parameters": [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UDSDocumentInput"}}}},
+        "responses": {
+          "200": {"description": "Document updated"},
+          "404": {"description": "Document not found"},
+          "409": {"description": "Conflict - document locked by another user"}
+        }
+      },
+      "delete": {
+        "summary": "Delete document",
+        "operationId": "deleteDocument",
+        "tags": ["Documents"],
+        "parameters": [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "204": {"description": "Document deleted"},
+          "404": {"description": "Document not found"}
+        }
+      }
+    },
+    "/documents/import": {
+      "post": {
+        "summary": "Import document from external format",
+        "operationId": "importDocument",
+        "tags": ["Documents"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["file", "source_format"],
+                "properties": {
+                  "file": {"type": "string", "format": "binary"},
+                  "source_format": {"type": "string", "enum": ["markdown", "confluence", "docx", "xlsx", "jira"]},
+                  "auto_enhance": {"type": "boolean", "default": true}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {"description": "Document imported", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UDSDocument"}}}},
+          "400": {"description": "Import failed"}
+        }
+      }
+    },
+    "/documents/{document_id}/validate": {
+      "post": {
+        "summary": "Validate document against UDS schema",
+        "operationId": "validateDocument",
+        "tags": ["Documents"],
+        "parameters": [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Validation result", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ValidationResult"}}}}
+        }
+      }
+    },
+    "/documents/{document_id}/lock": {
+      "post": {
+        "summary": "Acquire lock on document",
+        "operationId": "acquireLock",
+        "tags": ["Collaboration"],
+        "parameters": [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["requester"],
+                "properties": {
+                  "requester": {"type": "string"},
+                  "mode": {"type": "string", "enum": ["exclusive", "shared"], "default": "exclusive"},
+                  "ttl": {"type": "integer", "description": "TTL in seconds"}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Lock acquired", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LockResult"}}}},
+          "409": {"description": "Lock conflict"}
+        }
+      },
+      "delete": {
+        "summary": "Release lock on document",
+        "operationId": "releaseLock",
+        "tags": ["Collaboration"],
+        "parameters": [{"name": "document_id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "required": ["lock_id", "requester"], "properties": {"lock_id": {"type": "string"}, "requester": {"type": "string"}}}
+            }
+          }
+        },
+        "responses": {
+          "204": {"description": "Lock released"},
+          "403": {"description": "Not the lock holder"}
+        }
+      }
+    },
+    "/handoffs": {
+      "post": {
+        "summary": "Create handoff package",
+        "operationId": "createHandoff",
+        "tags": ["Collaboration"],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HandoffPackageInput"}}}},
+        "responses": {
+          "201": {"description": "Handoff created", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HandoffPackage"}}}}
+        }
+      },
+      "get": {
+        "summary": "List pending handoffs",
+        "operationId": "listHandoffs",
+        "tags": ["Collaboration"],
+        "parameters": [
+          {"name": "for_agent", "in": "query", "schema": {"type": "string"}},
+          {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["pending", "accepted", "rejected", "expired"]}}
+        ],
+        "responses": {
+          "200": {"description": "List of handoffs", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/HandoffPackage"}}}}}
+        }
+      }
+    },
+    "/handoffs/{handoff_id}/accept": {
+      "post": {
+        "summary": "Accept handoff",
+        "operationId": "acceptHandoff",
+        "tags": ["Collaboration"],
+        "parameters": [{"name": "handoff_id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {"feedback": {"type": "string"}}}}}},
+        "responses": {
+          "200": {"description": "Handoff accepted"},
+          "404": {"description": "Handoff not found"},
+          "409": {"description": "Handoff not in pending state"}
+        }
+      }
+    },
+    "/handoffs/{handoff_id}/reject": {
+      "post": {
+        "summary": "Reject handoff",
+        "operationId": "rejectHandoff",
+        "tags": ["Collaboration"],
+        "parameters": [{"name": "handoff_id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["feedback"], "properties": {"feedback": {"type": "string"}}}}}},
+        "responses": {
+          "200": {"description": "Handoff rejected"},
+          "404": {"description": "Handoff not found"}
+        }
+      }
+    },
+    "/model/route": {
+      "post": {
+        "summary": "Route to appropriate AI model",
+        "operationId": "routeModel",
+        "tags": ["AI"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["task_type"],
+                "properties": {
+                  "task_type": {"type": "string", "enum": ["requirement_analysis", "tech_design", "code_generation", "test_generation", "code_review", "document_enhancement", "general_qa"]},
+                  "data_sensitivity": {"type": "string", "enum": ["low", "medium", "high"], "default": "medium"},
+                  "preferred_region": {"type": "string"},
+                  "require_tools": {"type": "boolean", "default": false}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Routing decision", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RoutingDecision"}}}}
+        }
+      }
+    },
+    "/auth/token": {
+      "post": {
+        "summary": "Authenticate and get token",
+        "operationId": "authenticate",
+        "tags": ["Auth"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "required": ["username", "password"], "properties": {"username": {"type": "string"}, "password": {"type": "string"}}}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Authentication successful", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AuthResult"}}}},
+          "401": {"description": "Authentication failed"}
+        }
+      }
+    },
+    "/auth/token/validate": {
+      "post": {
+        "summary": "Validate token",
+        "operationId": "validateToken",
+        "tags": ["Auth"],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["token"], "properties": {"token": {"type": "string"}}}}}},
+        "responses": {
+          "200": {"description": "Token valid", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AuthResult"}}}},
+          "401": {"description": "Token invalid or expired"}
+        }
+      }
+    },
+    "/events": {
+      "get": {
+        "summary": "Query events",
+        "operationId": "queryEvents",
+        "tags": ["Events"],
+        "parameters": [
+          {"name": "event_type", "in": "query", "schema": {"type": "string"}},
+          {"name": "source", "in": "query", "schema": {"type": "string"}},
+          {"name": "since", "in": "query", "schema": {"type": "number"}},
+          {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 100}}
+        ],
+        "responses": {
+          "200": {"description": "List of events", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Event"}}}}}
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "UDSDocumentInput": {
+        "type": "object",
+        "required": ["document_type", "metadata"],
+        "properties": {
+          "document_type": {"type": "string", "enum": ["PRD", "TDD", "TCD"]},
+          "metadata": {"$ref": "#/components/schemas/DocumentMetadata"},
+          "background": {"type": "object"},
+          "requirements": {"type": "array"},
+          "data_models": {"type": "array"},
+          "api_contracts": {"type": "array"},
+          "architecture": {"type": "object"},
+          "test_suites": {"type": "array"}
+        }
+      },
+      "UDSDocument": {
+        "type": "object",
+        "properties": {
+          "document_type": {"type": "string"},
+          "metadata": {"$ref": "#/components/schemas/DocumentMetadata"},
+          "background": {"type": "object"},
+          "requirements": {"type": "array"},
+          "data_models": {"type": "array"},
+          "api_contracts": {"type": "array"},
+          "architecture": {"type": "object"},
+          "test_suites": {"type": "array"}
+        }
+      },
+      "DocumentMetadata": {
+        "type": "object",
+        "required": ["id", "title", "author"],
+        "properties": {
+          "id": {"type": "string"},
+          "title": {"type": "string"},
+          "author": {"type": "string"},
+          "created_at": {"type": "string", "format": "date-time"},
+          "updated_at": {"type": "string", "format": "date-time"},
+          "version": {"type": "string"},
+          "status": {"type": "string", "enum": ["draft", "review", "approved"]},
+          "priority": {"type": "string", "enum": ["P0", "P1", "P2", "P3"]},
+          "lock_holder": {"type": ["string", "null"]}
+        }
+      },
+      "ValidationResult": {
+        "type": "object",
+        "properties": {
+          "is_valid": {"type": "boolean"},
+          "errors": {"type": "array", "items": {"type": "object"}},
+          "warnings": {"type": "array", "items": {"type": "object"}},
+          "document_type": {"type": "string"},
+          "document_id": {"type": "string"}
+        }
+      },
+      "LockResult": {
+        "type": "object",
+        "properties": {
+          "success": {"type": "boolean"},
+          "lock_id": {"type": "string"},
+          "lock_key": {"type": "string"},
+          "holder": {"type": "string"},
+          "ttl_seconds": {"type": "number"},
+          "conflict_with": {"type": "string"},
+          "retry_after_seconds": {"type": "number"}
+        }
+      },
+      "HandoffPackageInput": {
+        "type": "object",
+        "required": ["task_id", "from_agent_or_user", "to_agent_or_user"],
+        "properties": {
+          "task_id": {"type": "string"},
+          "from_agent_or_user": {"type": "string"},
+          "from_region": {"type": "string"},
+          "from_timezone": {"type": "string"},
+          "to_agent_or_user": {"type": "string"},
+          "to_region": {"type": "string"},
+          "to_timezone": {"type": "string"},
+          "artifacts": {"type": "object"},
+          "context_snapshot": {"type": "object"},
+          "open_questions": {"type": "array", "items": {"type": "string"}},
+          "assumptions": {"type": "array", "items": {"type": "string"}},
+          "decisions_made": {"type": "array", "items": {"type": "string"}}
+        }
+      },
+      "HandoffPackage": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string"},
+          "task_id": {"type": "string"},
+          "status": {"type": "string", "enum": ["pending", "accepted", "rejected", "expired"]},
+          "from_agent_or_user": {"type": "string"},
+          "to_agent_or_user": {"type": "string"},
+          "created_at": {"type": "number"},
+          "accepted_at": {"type": ["number", "null"]},
+          "integrity_hash": {"type": "string"}
+        }
+      },
+      "RoutingDecision": {
+        "type": "object",
+        "properties": {
+          "model": {"type": "string"},
+          "provider": {"type": "string"},
+          "deployment": {"type": "string", "enum": ["private", "cloud"]},
+          "region": {"type": "string"},
+          "reason": {"type": "string"},
+          "latency_estimate_ms": {"type": "number"}
+        }
+      },
+      "AuthResult": {
+        "type": "object",
+        "properties": {
+          "is_authenticated": {"type": "boolean"},
+          "user": {"type": ["object", "null"]},
+          "token": {"type": "string"},
+          "error": {"type": "string"}
+        }
+      },
+      "Event": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string"},
+          "event_type": {"type": "string"},
+          "source": {"type": "string"},
+          "source_region": {"type": "string"},
+          "timestamp": {"type": "number"},
+          "payload": {"type": "object"},
+          "severity": {"type": "string", "enum": ["info", "warning", "error"]},
+          "correlation_id": {"type": "string"},
+          "causation_id": {"type": "string"}
+        }
+      }
+    }
+  }
+}
