@@ -7,9 +7,9 @@ from typing import Any
 
 import yaml
 
-from src.uds.models import DOCUMENT_TYPE_MAP, UDSDocument, parse_uds_document
+from src.uds.models import DOCUMENT_TYPE_MAP, parse_uds_document
 
-SCHEMAS_DIR = Path(__file__).parent / "schemas"
+SCHEMAS_DIR = Path(__file__).parent.parent / "schemas"
 
 
 @dataclass
@@ -38,7 +38,11 @@ class ValidationResult:
         self.warnings.append(ValidationError(path=path, message=message, severity="warning"))
 
     def __str__(self) -> str:
-        lines = [f"ValidationResult(valid={self.is_valid}, doc_type={self.document_type}, id={self.document_id})"]
+        header = (
+            f"ValidationResult(valid={self.is_valid}, "
+            f"doc_type={self.document_type}, id={self.document_id})"
+        )
+        lines = [header]
         if self.errors:
             lines.append(f"  Errors ({len(self.errors)}):")
             for e in self.errors:

@@ -68,9 +68,9 @@ class OfficeAdapter(DocumentAdapter):
 
     def _parse_xlsx(self, raw_content: str | bytes, **kwargs: Any) -> IntermediateDoc:
         try:
-            from openpyxl import load_workbook
-
             import io
+
+            from openpyxl import load_workbook
 
             if isinstance(raw_content, bytes):
                 wb = load_workbook(io.BytesIO(raw_content))

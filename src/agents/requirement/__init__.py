@@ -2,17 +2,17 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
-from src.agents.base import BaseAgent, AgentContext, AgentResult, ToolRegistry
-from src.uds.models import PRDDocument, Requirement, AcceptanceCriterion, RequirementType
+from src.agents.base import AgentContext, AgentResult, BaseAgent, ToolRegistry
+from src.uds.models import AcceptanceCriterion, PRDDocument, Requirement, RequirementType
 
 
 @dataclass
 class RequirementSpec:
     requirements: list[Requirement] = field(default_factory=list)
     clarification_questions: list[str] = field(default_factory=list)
-    feasibility_assessment: Optional[FeasibilityAssessment] = None
+    feasibility_assessment: FeasibilityAssessment | None = None
     task_breakdown: list[TaskItem] = field(default_factory=list)
     ambiguities: list[Ambiguity] = field(default_factory=list)
 
@@ -45,13 +45,41 @@ class TaskItem:
 
 
 AMBIGUITY_PATTERNS: list[dict[str, str]] = [
-    {"pattern": r"(?:应该|需要|可以|shall|should|may|might|could)", "type": "modal_verb", "description": "Modal verb indicates uncertainty"},
-    {"pattern": r"(?:等等|etc\.|and so on|…|\.\.\.)", "type": "incomplete_list", "description": "Incomplete list detected"},
-    {"pattern": r"(?:适当|合理|足够|proper|reasonable|adequate|appropriate)", "type": "subjective_term", "description": "Subjective term lacks measurable criteria"},
-    {"pattern": r"(?:快速|高效|稳定|fast|efficient|stable|performant)", "type": "vague_metric", "description": "Vague performance metric without numbers"},
-    {"pattern": r"(?:用户友好|易用|user.?friendly|easy|simple)", "type": "vague_ux", "description": "Vague UX requirement without specifics"},
-    {"pattern": r"(?:兼容|支持|compatible|support)(?!.*(?:版本|version|浏览器|browser))", "type": "unspecified_scope", "description": "Compatibility/support without specifying scope"},
-    {"pattern": r"(?:安全|secure|safe)(?!.*(?:加密|认证|授权|encrypt|auth))", "type": "vague_security", "description": "Security requirement without specifics"},
+    {
+        "pattern": r"(?:应该|需要|可以|shall|should|may|might|could)",
+        "type": "modal_verb",
+        "description": "Modal verb indicates uncertainty",
+    },
+    {
+        "pattern": r"(?:等等|etc\.|and so on|…|\.\.\.)",
+        "type": "incomplete_list",
+        "description": "Incomplete list detected",
+    },
+    {
+        "pattern": r"(?:适当|合理|足够|proper|reasonable|adequate|appropriate)",
+        "type": "subjective_term",
+        "description": "Subjective term lacks measurable criteria",
+    },
+    {
+        "pattern": r"(?:快速|高效|稳定|fast|efficient|stable|performant)",
+        "type": "vague_metric",
+        "description": "Vague performance metric without numbers",
+    },
+    {
+        "pattern": r"(?:用户友好|易用|user.?friendly|easy|simple)",
+        "type": "vague_ux",
+        "description": "Vague UX requirement without specifics",
+    },
+    {
+        "pattern": r"(?:兼容|支持|compatible|support)(?!.*(?:版本|version|浏览器|browser))",
+        "type": "unspecified_scope",
+        "description": "Compatibility/support without specifying scope",
+    },
+    {
+        "pattern": r"(?:安全|secure|safe)(?!.*(?:加密|认证|授权|encrypt|auth))",
+        "type": "vague_security",
+        "description": "Security requirement without specifics",
+    },
 ]
 
 CLARIFICATION_TEMPLATES: dict[str, str] = {
@@ -67,11 +95,25 @@ CLARIFICATION_TEMPLATES: dict[str, str] = {
 
 class RequirementAnalysisAgent(BaseAgent):
     agent_type = "requirement_analysis"
-    description = "Analyzes PRD documents, extracts requirements, detects ambiguities, assesses feasibility"
+    description = (
+        "Analyzes PRD documents, extracts requirements, "
+        "detects ambiguities, assesses feasibility"
+    )
 
-    def __init__(self, llm_client: Any = None, tool_registry: Optional[ToolRegistry] = None) -> None:
-        super().__init__(llm_client=llm_client, tool_registry=tool_registry)
-        self.tools.register("generate_questions", self._tool_generate_questions)
+    def __init__(
+        self,
+        llm_client: Any = None,
+        tool_registry: ToolRegistry | None = None,
+        metrics_collector: Any | None = None,
+    ) -> None:
+        super().__init__(
+            llm_client=llm_client,
+            tool_registry=tool_registry,
+            metrics_collector=metrics_collector,
+        )
+        self.tools.register(
+            "generate_questions", self._tool_generate_questions,
+        )
 
     def process(self, input_data: Any, context: AgentContext) -> AgentResult:
         if isinstance(input_data, PRDDocument):
@@ -82,7 +124,10 @@ class RequirementAnalysisAgent(BaseAgent):
             except Exception as e:
                 return AgentResult(success=False, errors=[f"Invalid PRD input: {e}"])
         else:
-            return AgentResult(success=False, errors=[f"Unsupported input type: {type(input_data)}"])
+            return AgentResult(
+                success=False,
+                errors=[f"Unsupported input type: {type(input_data)}"],
+            )
 
         spec = RequirementSpec()
 
@@ -103,7 +148,11 @@ class RequirementAnalysisAgent(BaseAgent):
                 "requirement_count": float(len(spec.requirements)),
                 "ambiguity_count": float(len(spec.ambiguities)),
                 "question_count": float(len(spec.clarification_questions)),
-                "feasibility_score": spec.feasibility_assessment.overall_score if spec.feasibility_assessment else 0.0,
+                "feasibility_score": (
+                    spec.feasibility_assessment.overall_score
+                    if spec.feasibility_assessment
+                    else 0.0
+                ),
                 "task_count": float(len(spec.task_breakdown)),
             },
         )
@@ -125,7 +174,11 @@ class RequirementAnalysisAgent(BaseAgent):
 
         return requirements
 
-    def _detect_ambiguities(self, prd: PRDDocument, requirements: list[Requirement]) -> list[Ambiguity]:
+    def _detect_ambiguities(
+        self,
+        prd: PRDDocument,
+        requirements: list[Requirement],
+    ) -> list[Ambiguity]:
         ambiguities: list[Ambiguity] = []
 
         for req in requirements:
@@ -172,7 +225,11 @@ class RequirementAnalysisAgent(BaseAgent):
 
         return questions
 
-    def _assess_feasibility(self, prd: PRDDocument, requirements: list[Requirement]) -> FeasibilityAssessment:
+    def _assess_feasibility(
+        self,
+        prd: PRDDocument,
+        requirements: list[Requirement],
+    ) -> FeasibilityAssessment:
         tech_score = 0.7
         resource_score = 0.7
         timeline_score = 0.7
@@ -181,12 +238,24 @@ class RequirementAnalysisAgent(BaseAgent):
         high_priority = [r for r in requirements if r.estimated_effort.value in ("L", "XL")]
         if len(high_priority) > 3:
             timeline_score -= 0.2
-            notes.append(f"High effort requirements count: {len(high_priority)}, may impact timeline")
+            notes.append(
+                f"High effort requirements count: "
+                f"{len(high_priority)}, may impact timeline"
+            )
 
-        functional_reqs = [r for r in requirements if r.type == RequirementType.FUNCTIONAL]
-        non_functional = [r for r in requirements if r.type == RequirementType.NON_FUNCTIONAL]
+        functional_reqs = [
+            r for r in requirements
+            if r.type == RequirementType.FUNCTIONAL
+        ]
+        non_functional = [
+            r for r in requirements
+            if r.type == RequirementType.NON_FUNCTIONAL
+        ]
         if not non_functional and functional_reqs:
-            notes.append("No non-functional requirements defined, consider adding performance/security requirements")
+            notes.append(
+                "No non-functional requirements defined, "
+                "consider adding performance/security requirements"
+            )
             tech_score -= 0.1
 
         if prd.data_models:

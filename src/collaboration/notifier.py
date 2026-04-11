@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import logging
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, Callable, Optional
+from enum import StrEnum
+from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
-class NotificationChannel(str, Enum):
+class NotificationChannel(StrEnum):
     EMAIL = "email"
     SLACK = "slack"
     TEAMS = "teams"
@@ -49,6 +53,10 @@ class NotificationRouter:
                 notification.delivered = result
                 return result
             except Exception:
+                logger.exception(
+                    "Notification handler failed for channel %s",
+                    notification.channel.value,
+                )
                 notification.delivered = False
                 return False
 
@@ -79,8 +87,8 @@ class NotificationRouter:
     def get_notifications(
         self,
         recipient: str = "",
-        channel: Optional[NotificationChannel] = None,
-        delivered: Optional[bool] = None,
+        channel: NotificationChannel | None = None,
+        delivered: bool | None = None,
         limit: int = 100,
     ) -> list[Notification]:
         result = self._notifications

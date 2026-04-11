@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import time
 import uuid
-from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, Optional
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
 
 
-class LockMode(str, Enum):
+class LockMode(StrEnum):
     EXCLUSIVE = "exclusive"
     SHARED = "shared"
 
@@ -62,7 +62,7 @@ class DistributedLockManager:
         resource_id: str,
         requester: str,
         mode: LockMode = LockMode.EXCLUSIVE,
-        ttl: Optional[int] = None,
+        ttl: int | None = None,
         timeout: float = 0.0,
         retry_interval: float = 0.1,
     ) -> LockResult:
@@ -130,7 +130,7 @@ class DistributedLockManager:
                 return True
         return False
 
-    def check_lock(self, resource_type: str, resource_id: str) -> Optional[LockInfo]:
+    def check_lock(self, resource_type: str, resource_id: str) -> LockInfo | None:
         lock_key = f"lock:{resource_type}:{resource_id}"
 
         if lock_key in self._local_locks:

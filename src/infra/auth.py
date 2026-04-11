@@ -1,16 +1,15 @@
 from __future__ import annotations
 
 import hashlib
-import hmac
-import json
+import os
+import secrets
 import time
 import uuid
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, Optional
+from enum import StrEnum
 
 
-class Role(str, Enum):
+class Role(StrEnum):
     PLATFORM_ADMIN = "platform_admin"
     PROJECT_ADMIN = "project_admin"
     DEVELOPER = "developer"
@@ -86,24 +85,32 @@ class TokenPayload:
 @dataclass
 class AuthResult:
     is_authenticated: bool
-    user: Optional[User] = None
+    user: User | None = None
     token: str = ""
     error: str = ""
 
 
 class AuthService:
+    DEFAULT_SECRET_KEY_ENV = "AI_RND_SECRET_KEY"
+
     def __init__(
         self,
-        secret_key: str = "ai-rnd-secret-key-change-in-production",
+        secret_key: str | None = None,
         token_ttl_seconds: int = 86400,
     ) -> None:
-        self._secret_key = secret_key
+        self._secret_key = secret_key or os.environ.get(
+            self.DEFAULT_SECRET_KEY_ENV, "",
+        )
+        if not self._secret_key:
+            self._secret_key = secrets.token_hex(32)
         self._token_ttl = token_ttl_seconds
         self._users: dict[str, User] = {}
         self._tokens: dict[str, TokenPayload] = {}
+        self._username_index: dict[str, str] = {}
 
     def register_user(self, user: User) -> None:
         self._users[user.user_id] = user
+        self._username_index[user.username] = user.user_id
 
     def authenticate(self, username: str, password: str) -> AuthResult:
         user = self._find_user_by_username(username)
@@ -158,23 +165,15 @@ class AuthService:
         return result.user.has_role(role)
 
     def _generate_token(self, user: User) -> str:
-        payload = {
-            "user_id": user.user_id,
-            "username": user.username,
-            "roles": [r.value for r in user.roles],
-            "region": user.region,
-            "iat": int(time.time()),
-            "exp": int(time.time() + self._token_ttl),
-            "jti": str(uuid.uuid4()),
-        }
-        payload_json = json.dumps(payload, sort_keys=True)
-        signature = hmac.new(
-            self._secret_key.encode(), payload_json.encode(), hashlib.sha256
+        token_id = str(uuid.uuid4())
+        token_bytes = f"{token_id}:{user.user_id}:{time.time()}".encode()
+        token_hash = hashlib.sha256(
+            token_bytes + self._secret_key.encode(),
         ).hexdigest()
-        return f"{payload_json}:{signature}"
+        return f"{token_id}.{token_hash}"
 
-    def _find_user_by_username(self, username: str) -> Optional[User]:
-        for user in self._users.values():
-            if user.username == username:
-                return user
+    def _find_user_by_username(self, username: str) -> User | None:
+        user_id = self._username_index.get(username)
+        if user_id:
+            return self._users.get(user_id)
         return None

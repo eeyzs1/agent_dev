@@ -36,7 +36,10 @@ class JiraAdapter(DocumentAdapter):
                 title = f"Jira Export - {summary}"
 
             section_key = f"{issue.get('key', 'UNKNOWN')}: {summary}"
-            section_content = f"Type: {issue_type}\nPriority: {priority}\nStatus: {status}\n\n{description}"
+            section_content = (
+                f"Type: {issue_type}\nPriority: {priority}\n"
+                f"Status: {status}\n\n{description}"
+            )
             sections[section_key] = section_content
 
         return IntermediateDoc(
@@ -54,18 +57,24 @@ class JiraAdapter(DocumentAdapter):
 
         for section_key, section_content in intermediate.sections.items():
             parts = section_key.split(": ", 1)
-            key = parts[0] if parts else f"REQ-{req_id}"
+            _issue_key = parts[0] if parts else f"REQ-{req_id}"
             summary = parts[1] if len(parts) > 1 else section_key
 
             lines = section_content.split("\n")
-            priority = "P2"
             for line in lines:
                 if "Priority:" in line:
                     p = line.split("Priority:")[1].strip().lower()
-                    priority_map = {"highest": "P0", "high": "P1", "medium": "P2", "low": "P3", "lowest": "P3"}
-                    priority = priority_map.get(p, "P2")
+                    priority_map = {
+                        "highest": "P0", "high": "P1",
+                        "medium": "P2", "low": "P3", "lowest": "P3",
+                    }
+                    _priority = priority_map.get(p, "P2")
 
-            description_lines = [l for l in lines if not any(kw in l for kw in ["Type:", "Priority:", "Status:"])]
+            skip_keywords = ["Type:", "Priority:", "Status:"]
+            description_lines = [
+                ln for ln in lines
+                if not any(kw in ln for kw in skip_keywords)
+            ]
             description = "\n".join(description_lines).strip()
 
             requirements.append({
@@ -79,14 +88,9 @@ class JiraAdapter(DocumentAdapter):
         return {
             "document_type": "PRD",
             "metadata": {
-                "id": self._generate_id(intermediate.title),
+                "id": self.generate_doc_id("PRD", intermediate.title),
                 "title": intermediate.title,
                 "author": "jira_adapter",
             },
             "requirements": requirements,
         }
-
-    def _generate_id(self, title: str) -> str:
-        import re
-        safe_name = re.sub(r"[^a-zA-Z0-9]", "-", title[:30]).strip("-")
-        return f"PRD-{safe_name}-001"

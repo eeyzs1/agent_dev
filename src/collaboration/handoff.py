@@ -5,11 +5,11 @@ import json
 import time
 import uuid
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, Optional
+from enum import StrEnum
+from typing import Any
 
 
-class HandoffStatus(str, Enum):
+class HandoffStatus(StrEnum):
     PENDING = "pending"
     ACCEPTED = "accepted"
     REJECTED = "rejected"
@@ -35,7 +35,7 @@ class HandoffPackage:
     created_at: float = field(default_factory=time.time)
     expected_start: float = 0.0
     status: HandoffStatus = HandoffStatus.PENDING
-    accepted_at: Optional[float] = None
+    accepted_at: float | None = None
     accepted_by: str = ""
     feedback: str = ""
     version: str = "1.0"
@@ -86,7 +86,12 @@ class HandoffManager:
         self._packages[package.id] = package
         return package
 
-    def accept_handoff(self, package_id: str, accepted_by: str, feedback: str = "") -> Optional[HandoffPackage]:
+    def accept_handoff(
+        self,
+        package_id: str,
+        accepted_by: str,
+        feedback: str = "",
+    ) -> HandoffPackage | None:
         pkg = self._packages.get(package_id)
         if not pkg:
             return None
@@ -99,7 +104,12 @@ class HandoffManager:
         pkg.feedback = feedback
         return pkg
 
-    def reject_handoff(self, package_id: str, rejected_by: str, feedback: str = "") -> Optional[HandoffPackage]:
+    def reject_handoff(
+        self,
+        package_id: str,
+        rejected_by: str,
+        feedback: str = "",
+    ) -> HandoffPackage | None:
         pkg = self._packages.get(package_id)
         if not pkg:
             return None
@@ -111,7 +121,7 @@ class HandoffManager:
         pkg.feedback = feedback
         return pkg
 
-    def get_handoff(self, package_id: str) -> Optional[HandoffPackage]:
+    def get_handoff(self, package_id: str) -> HandoffPackage | None:
         return self._packages.get(package_id)
 
     def list_pending_handoffs(self, for_agent_or_user: str = "") -> list[HandoffPackage]:

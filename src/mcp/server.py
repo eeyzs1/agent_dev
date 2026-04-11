@@ -3,13 +3,13 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, Optional
+from enum import StrEnum
+from typing import Any
 
-from src.rag.pipeline import RAGPipeline, KnowledgeDocument, DocumentType
+from src.rag.pipeline import DocumentType, KnowledgeDocument, RAGPipeline
 
 
-class MCPMethod(str, Enum):
+class MCPMethod(StrEnum):
     TOOLS_LIST = "tools/list"
     TOOLS_CALL = "tools/call"
     RESOURCES_LIST = "resources/list"
@@ -234,21 +234,32 @@ class MCPServer:
         uri = request.params.get("uri", "")
         if uri == "knowledge://stats":
             stats = self.rag.get_stats()
+            stats_data = json.dumps({
+                "total_documents": stats.total_documents,
+                "documents_by_type": stats.documents_by_type,
+                "documents_by_region": stats.documents_by_region,
+            })
             return MCPResponse(
                 id=request.id,
-                result={"contents": [{"uri": uri, "mimeType": "application/json", "text": json.dumps({
-                    "total_documents": stats.total_documents,
-                    "documents_by_type": stats.documents_by_type,
-                    "documents_by_region": stats.documents_by_region,
-                })}]},
+                result={"contents": [{
+                    "uri": uri,
+                    "mimeType": "application/json",
+                    "text": stats_data,
+                }]},
             )
         elif uri == "knowledge://recent":
             docs = self.rag.list_documents(limit=10)
+            recent_data = json.dumps([
+                {"id": d.id, "title": d.title, "type": d.doc_type.value}
+                for d in docs
+            ])
             return MCPResponse(
                 id=request.id,
-                result={"contents": [{"uri": uri, "mimeType": "application/json", "text": json.dumps([
-                    {"id": d.id, "title": d.title, "type": d.doc_type.value} for d in docs
-                ])}]},
+                result={"contents": [{
+                    "uri": uri,
+                    "mimeType": "application/json",
+                    "text": recent_data,
+                }]},
             )
         return MCPResponse(
             id=request.id,
@@ -267,25 +278,46 @@ class MCPServer:
         if name == "code_review_with_context":
             code = args.get("code", "")
             language = args.get("language", "python")
-            search_results = self.rag.search(f"code review best practices {language}", top_k=3)
-            context = "\n".join([f"- {r.document.title}: {r.snippet}" for r in search_results])
+            search_results = self.rag.search(
+                f"code review best practices {language}", top_k=3,
+            )
+            context = "\n".join(
+                f"- {r.document.title}: {r.snippet}" for r in search_results
+            )
+            review_text = (
+                f"Review the following {language} code:\n\n"
+                f"```\n{code}\n```\n\n"
+                f"Relevant context:\n{context}"
+            )
             return MCPResponse(id=request.id, result={
                 "description": prompt.description,
                 "messages": [
-                    {"role": "user", "content": {"type": "text", "text": f"Review the following {language} code:\n\n```\n{code}\n```\n\nRelevant context:\n{context}"}},
+                    {"role": "user", "content": {"type": "text", "text": review_text}},
                 ],
             })
         elif name == "requirement_analysis_with_context":
             requirement = args.get("requirement", "")
-            search_results = self.rag.search(f"requirement analysis {requirement}", top_k=3)
-            context = "\n".join([f"- {r.document.title}: {r.snippet}" for r in search_results])
+            search_results = self.rag.search(
+                f"requirement analysis {requirement}", top_k=3,
+            )
+            context = "\n".join(
+                f"- {r.document.title}: {r.snippet}" for r in search_results
+            )
+            analysis_text = (
+                f"Analyze the following requirement:\n\n"
+                f"{requirement}\n\n"
+                f"Relevant context:\n{context}"
+            )
             return MCPResponse(id=request.id, result={
                 "description": prompt.description,
                 "messages": [
-                    {"role": "user", "content": {"type": "text", "text": f"Analyze the following requirement:\n\n{requirement}\n\nRelevant context:\n{context}"}},
+                    {"role": "user", "content": {"type": "text", "text": analysis_text}},
                 ],
             })
-        return MCPResponse(id=request.id, result={"description": prompt.description, "messages": []})
+        return MCPResponse(
+            id=request.id,
+            result={"description": prompt.description, "messages": []},
+        )
 
     def _handle_knowledge_search(self, args: dict[str, Any]) -> list[dict[str, Any]]:
         query = args.get("query", "")
@@ -297,7 +329,12 @@ class MCPServer:
         return [
             {
                 "type": "text",
-                "text": f"Title: {r.document.title}\nScore: {r.score}\nSnippet: {r.snippet}\nDocument ID: {r.document.id}",
+                "text": (
+                    f"Title: {r.document.title}\n"
+                    f"Score: {r.score}\n"
+                    f"Snippet: {r.snippet}\n"
+                    f"Document ID: {r.document.id}"
+                ),
             }
             for r in results
         ]
@@ -324,5 +361,10 @@ class MCPServer:
         doc_id = args.get("doc_id", "")
         doc = self.rag.get_document(doc_id)
         if doc:
-            return [{"type": "text", "text": f"Title: {doc.title}\nType: {doc.doc_type.value}\nContent:\n{doc.content}"}]
+            text = (
+                f"Title: {doc.title}\n"
+                f"Type: {doc.doc_type.value}\n"
+                f"Content:\n{doc.content}"
+            )
+            return [{"type": "text", "text": text}]
         return [{"type": "text", "text": f"Document not found: {doc_id}"}]

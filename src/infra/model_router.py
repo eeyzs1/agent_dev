@@ -1,17 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
-from typing import Any, Optional
+from enum import StrEnum
 
 
-class DataSensitivity(str, Enum):
+class DataSensitivity(StrEnum):
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
 
 
-class TaskType(str, Enum):
+class TaskType(StrEnum):
     REQUIREMENT_ANALYSIS = "requirement_analysis"
     TECH_DESIGN = "tech_design"
     CODE_GENERATION = "code_generation"
@@ -21,7 +20,7 @@ class TaskType(str, Enum):
     GENERAL_QA = "general_qa"
 
 
-class DeploymentMode(str, Enum):
+class DeploymentMode(StrEnum):
     PRIVATE = "private"
     CLOUD = "cloud"
 
@@ -176,13 +175,12 @@ class ModelRouter:
 
     def _find_tool_capable_model(
         self, task_type: TaskType, sensitivity: DataSensitivity
-    ) -> Optional[str]:
+    ) -> str | None:
         task_rules = self.rules.get(task_type, {})
         for sens_level in [sensitivity, DataSensitivity.LOW, DataSensitivity.MEDIUM]:
             model_name = task_rules.get(sens_level)
-            if model_name and model_name in self.models:
-                if self.models[model_name].supports_tools:
-                    return model_name
+            if model_name and model_name in self.models and self.models[model_name].supports_tools:
+                return model_name
         for name, config in self.models.items():
             if config.supports_tools and config.deployment == DeploymentMode.CLOUD:
                 return name

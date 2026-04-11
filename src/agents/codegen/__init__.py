@@ -2,17 +2,18 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
-from src.agents.base import BaseAgent, AgentContext, AgentResult, ToolRegistry
-from src.uds.models import TDDDocument, Requirement
+from src.agents.base import AgentContext, AgentResult, BaseAgent, ToolRegistry
+from src.uds.models import Requirement as Requirement
+from src.uds.models import TDDDocument
 
 
 @dataclass
 class CodeOutput:
     files: list[CodeFile] = field(default_factory=list)
     language: str = ""
-    compilation_result: Optional[CompilationResult] = None
+    compilation_result: CompilationResult | None = None
     test_files: list[CodeFile] = field(default_factory=list)
     summary: str = ""
 
@@ -178,7 +179,10 @@ public class {ClassName}Controller {{
     }}
 
     @PutMapping("/{{{id_field}}}")
-    public {ClassName} update(@PathVariable String {id_field}, @RequestBody {ClassName}UpdateRequest request) {{
+    public {ClassName} update(
+        @PathVariable String {id_field},
+        @RequestBody {ClassName}UpdateRequest request
+    ) {{
         // TODO: implement
         return null;
     }}
@@ -224,15 +228,32 @@ class CodeGenerationAgent(BaseAgent):
     agent_type = "code_generation"
     description = "Generates code based on technical design and requirements"
 
-    def __init__(self, llm_client: Any = None, tool_registry: Optional[ToolRegistry] = None) -> None:
-        super().__init__(llm_client=llm_client, tool_registry=tool_registry)
-        self.tools.register("search_codebase", self._tool_search_codebase)
-        self.tools.register("check_concurrent_edits", self._tool_check_concurrent_edits)
+    def __init__(
+        self,
+        llm_client: Any = None,
+        tool_registry: ToolRegistry | None = None,
+        metrics_collector: Any | None = None,
+    ) -> None:
+        super().__init__(
+            llm_client=llm_client,
+            tool_registry=tool_registry,
+            metrics_collector=metrics_collector,
+        )
+        self.tools.register(
+            "search_codebase", self._tool_search_codebase,
+        )
+        self.tools.register(
+            "check_concurrent_edits", self._tool_check_concurrent_edits,
+        )
 
     def process(self, input_data: Any, context: AgentContext) -> AgentResult:
         tdd = input_data.get("tdd") if isinstance(input_data, dict) else None
         requirements = input_data.get("requirements", []) if isinstance(input_data, dict) else []
-        language = input_data.get("language", "python") if isinstance(input_data, dict) else "python"
+        language = (
+            input_data.get("language", "python")
+            if isinstance(input_data, dict)
+            else "python"
+        )
 
         if not tdd and not requirements:
             return AgentResult(success=False, errors=["No TDD or requirements provided"])
@@ -257,7 +278,11 @@ class CodeGenerationAgent(BaseAgent):
                 fields=fields_str,
             )
             files.append(CodeFile(
-                path=f"models/{resource}.py" if detected_lang == "python" else f"models/{resource}.ts",
+                path=(
+                    f"models/{resource}.py"
+                    if detected_lang == "python"
+                    else f"models/{resource}.ts"
+                ),
                 content=model_content,
                 language=detected_lang,
                 description=f"Model for {class_name}",
@@ -281,7 +306,11 @@ class CodeGenerationAgent(BaseAgent):
                 resource=resource,
             )
             test_files.append(CodeFile(
-                path=f"tests/test_{resource}.py" if detected_lang == "python" else f"tests/{resource}.test.ts",
+                path=(
+                    f"tests/test_{resource}.py"
+                    if detected_lang == "python"
+                    else f"tests/{resource}.test.ts"
+                ),
                 content=test_content,
                 language=detected_lang,
                 description=f"Tests for {class_name}",
@@ -291,7 +320,10 @@ class CodeGenerationAgent(BaseAgent):
             files=files,
             language=detected_lang,
             test_files=test_files,
-            summary=f"Generated {len(files)} source files and {len(test_files)} test files in {detected_lang}",
+            summary=(
+                f"Generated {len(files)} source files "
+                f"and {len(test_files)} test files in {detected_lang}"
+            ),
             compilation_result=CompilationResult(success=True),
         )
 
@@ -351,5 +383,9 @@ class CodeGenerationAgent(BaseAgent):
     def _tool_search_codebase(self, query: str = "", **kwargs: Any) -> list[dict[str, Any]]:
         return [{"query": query, "matches": []}]
 
-    def _tool_check_concurrent_edits(self, files: list[str] | None = None, **kwargs: Any) -> list[dict[str, Any]]:
+    def _tool_check_concurrent_edits(
+        self,
+        files: list[str] | None = None,
+        **kwargs: Any,
+    ) -> list[dict[str, Any]]:
         return []

@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from enum import Enum
-from typing import Optional
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 
 
-class CollaborationMode(str, Enum):
+class CollaborationMode(StrEnum):
     SYNC = "sync"
     ASYNC = "async"
     HYBRID = "hybrid"
@@ -15,8 +14,8 @@ class CollaborationMode(str, Enum):
 @dataclass
 class ScheduleResult:
     mode: CollaborationMode
-    window: Optional[tuple[datetime, datetime]] = None
-    handoff_time: Optional[datetime] = None
+    window: tuple[datetime, datetime] | None = None
+    handoff_time: datetime | None = None
     message: str = ""
 
 
@@ -27,12 +26,12 @@ class TimezoneAwareScheduler:
         self,
         from_tz: str,
         to_tz: str,
-        estimated_completion: Optional[datetime] = None,
+        estimated_completion: datetime | None = None,
     ) -> ScheduleResult:
         from_offset = self._parse_utc_offset(from_tz)
         to_offset = self._parse_utc_offset(to_tz)
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         ref_time = estimated_completion or now
 
         from_working = self._get_working_hours_utc(ref_time, from_offset)
@@ -96,7 +95,7 @@ class TimezoneAwareScheduler:
         self,
         hours_a: tuple[datetime, datetime],
         hours_b: tuple[datetime, datetime],
-    ) -> Optional[tuple[datetime, datetime]]:
+    ) -> tuple[datetime, datetime] | None:
         start = max(hours_a[0], hours_b[0])
         end = min(hours_a[1], hours_b[1])
         if start < end:

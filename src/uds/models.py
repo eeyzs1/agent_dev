@@ -1,57 +1,57 @@
 from __future__ import annotations
 
-from datetime import datetime
-from enum import Enum
-from typing import Any, Literal, Optional
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
 
-class DocStatus(str, Enum):
+class DocStatus(StrEnum):
     DRAFT = "draft"
     REVIEW = "review"
     APPROVED = "approved"
 
 
-class Priority(str, Enum):
+class Priority(StrEnum):
     P0 = "P0"
     P1 = "P1"
     P2 = "P2"
     P3 = "P3"
 
 
-class Effort(str, Enum):
+class Effort(StrEnum):
     S = "S"
     M = "M"
     L = "L"
     XL = "XL"
 
 
-class CriterionPriority(str, Enum):
+class CriterionPriority(StrEnum):
     MUST = "must"
     SHOULD = "should"
     NICE_TO_HAVE = "nice_to_have"
 
 
-class RequirementType(str, Enum):
+class RequirementType(StrEnum):
     FUNCTIONAL = "functional"
     NON_FUNCTIONAL = "non-functional"
 
 
-class TestType(str, Enum):
+class TestType(StrEnum):
     UNIT = "unit"
     INTEGRATION = "integration"
     E2E = "e2e"
     PERFORMANCE = "performance"
 
 
-class TestCasePriority(str, Enum):
+class TestCasePriority(StrEnum):
     P0 = "P0"
     P1 = "P1"
     P2 = "P2"
 
 
-class RiskProbability(str, Enum):
+class RiskProbability(StrEnum):
     HIGH = "high"
     MEDIUM = "medium"
     LOW = "low"
@@ -61,11 +61,11 @@ class DocumentMetadata(BaseModel):
     id: str = Field(..., pattern=r"^(PRD|TDD|TCD)-[a-zA-Z0-9_-]+-\d+$")
     title: str = Field(..., min_length=1, max_length=500)
     author: str = Field(..., min_length=1)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     version: str = Field(default="0.1.0", pattern=r"^\d+\.\d+\.\d+$")
-    lock_holder: Optional[str] = None
-    last_modified_by: Optional[str] = None
+    lock_holder: str | None = None
+    last_modified_by: str | None = None
 
 
 class PRDMetadata(DocumentMetadata):
@@ -104,8 +104,8 @@ class DataModel(BaseModel):
 class APIContract(BaseModel):
     path: str = Field(..., min_length=1)
     method: Literal["GET", "POST", "PUT", "DELETE", "PATCH"]
-    request: Optional[dict[str, Any]] = None
-    response: Optional[dict[str, Any]] = None
+    request: dict[str, Any] | None = None
+    response: dict[str, Any] | None = None
 
 
 class UIWireframe(BaseModel):
@@ -140,7 +140,7 @@ class PRDDocument(BaseModel):
 
 class TDDMetadata(DocumentMetadata):
     id: str = Field(..., pattern=r"^TDD-[a-zA-Z0-9_-]+-\d+$")
-    linked_prd: Optional[str] = Field(None, pattern=r"^PRD-[a-zA-Z0-9_-]+-\d+$")
+    linked_prd: str | None = Field(None, pattern=r"^PRD-[a-zA-Z0-9_-]+-\d+$")
     status: DocStatus = DocStatus.DRAFT
 
 
@@ -201,8 +201,8 @@ class TDDDocument(BaseModel):
 
 class TCDMetadata(DocumentMetadata):
     id: str = Field(..., pattern=r"^TCD-[a-zA-Z0-9_-]+-\d+$")
-    linked_prd: Optional[str] = Field(None, pattern=r"^PRD-[a-zA-Z0-9_-]+-\d+$")
-    linked_tdd: Optional[str] = Field(None, pattern=r"^TDD-[a-zA-Z0-9_-]+-\d+$")
+    linked_prd: str | None = Field(None, pattern=r"^PRD-[a-zA-Z0-9_-]+-\d+$")
+    linked_tdd: str | None = Field(None, pattern=r"^TDD-[a-zA-Z0-9_-]+-\d+$")
 
 
 class TestStep(BaseModel):
@@ -216,7 +216,7 @@ class TestCase(BaseModel):
     preconditions: str = ""
     steps: list[TestStep] = Field(default_factory=list)
     priority: TestCasePriority = TestCasePriority.P1
-    linked_requirement: Optional[str] = Field(None, pattern=r"^REQ-\d+$")
+    linked_requirement: str | None = Field(None, pattern=r"^REQ-\d+$")
 
 
 class TestSuite(BaseModel):
@@ -253,6 +253,9 @@ DOCUMENT_TYPE_MAP: dict[str, type[BaseModel]] = {
 def parse_uds_document(data: dict[str, Any]) -> UDSDocument:
     doc_type = data.get("document_type")
     if doc_type not in DOCUMENT_TYPE_MAP:
-        raise ValueError(f"Unknown document_type: {doc_type}. Must be one of {list(DOCUMENT_TYPE_MAP)}")
+        valid_types = list(DOCUMENT_TYPE_MAP)
+        raise ValueError(
+            f"Unknown document_type: {doc_type}. Must be one of {valid_types}"
+        )
     model_cls = DOCUMENT_TYPE_MAP[doc_type]
     return model_cls.model_validate(data)

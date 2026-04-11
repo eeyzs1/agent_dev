@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
-from src.agents.base import BaseAgent, AgentContext, AgentResult, ToolRegistry
+from src.agents.base import AgentContext, AgentResult, BaseAgent, ToolRegistry
 
 
 @dataclass
@@ -25,29 +25,102 @@ class ReviewResult:
 
 
 SECURITY_PATTERNS: list[dict[str, Any]] = [
-    {"pattern": "password", "check": "hardcoded", "severity": "critical", "message": "Possible hardcoded password"},
-    {"pattern": "secret", "check": "hardcoded", "severity": "critical", "message": "Possible hardcoded secret"},
-    {"pattern": "api_key", "check": "hardcoded", "severity": "critical", "message": "Possible hardcoded API key"},
-    {"pattern": "token", "check": "hardcoded", "severity": "major", "message": "Possible hardcoded token"},
-    {"pattern": "SELECT.*FROM", "check": "sql_injection", "severity": "critical", "message": "Possible SQL injection vulnerability"},
-    {"pattern": "eval\\(", "check": "code_injection", "severity": "critical", "message": "Use of eval() is a security risk"},
-    {"pattern": "exec\\(", "check": "code_injection", "severity": "critical", "message": "Use of exec() is a security risk"},
-    {"pattern": "subprocess", "check": "command_injection", "severity": "major", "message": "Subprocess call, verify input sanitization"},
+    {
+        "pattern": "password",
+        "check": "hardcoded",
+        "severity": "critical",
+        "message": "Possible hardcoded password",
+    },
+    {
+        "pattern": "secret",
+        "check": "hardcoded",
+        "severity": "critical",
+        "message": "Possible hardcoded secret",
+    },
+    {
+        "pattern": "api_key",
+        "check": "hardcoded",
+        "severity": "critical",
+        "message": "Possible hardcoded API key",
+    },
+    {
+        "pattern": "token",
+        "check": "hardcoded",
+        "severity": "major",
+        "message": "Possible hardcoded token",
+    },
+    {
+        "pattern": "SELECT.*FROM",
+        "check": "sql_injection",
+        "severity": "critical",
+        "message": "Possible SQL injection vulnerability",
+    },
+    {
+        "pattern": "eval\\(",
+        "check": "code_injection",
+        "severity": "critical",
+        "message": "Use of eval() is a security risk",
+    },
+    {
+        "pattern": "exec\\(",
+        "check": "code_injection",
+        "severity": "critical",
+        "message": "Use of exec() is a security risk",
+    },
+    {
+        "pattern": "subprocess",
+        "check": "command_injection",
+        "severity": "major",
+        "message": "Subprocess call, verify input sanitization",
+    },
 ]
 
 CORRECTNESS_PATTERNS: list[dict[str, Any]] = [
     {"pattern": "TODO", "severity": "minor", "message": "TODO comment found"},
-    {"pattern": "FIXME", "severity": "major", "message": "FIXME comment indicates known issue"},
-    {"pattern": "HACK", "severity": "major", "message": "HACK comment indicates workaround"},
-    {"pattern": r"^\s*pass\s*$", "severity": "minor", "message": "Empty implementation (pass statement)", "flags": ["MULTILINE"]},
-    {"pattern": "except\\s*:", "severity": "major", "message": "Bare except clause, catch specific exceptions"},
-    {"pattern": "except Exception", "severity": "minor", "message": "Broad exception catch, consider being more specific"},
+    {
+        "pattern": "FIXME",
+        "severity": "major",
+        "message": "FIXME comment indicates known issue",
+    },
+    {
+        "pattern": "HACK",
+        "severity": "major",
+        "message": "HACK comment indicates workaround",
+    },
+    {
+        "pattern": r"^\s*pass\s*$",
+        "severity": "minor",
+        "message": "Empty implementation (pass statement)",
+        "flags": ["MULTILINE"],
+    },
+    {
+        "pattern": "except\\s*:",
+        "severity": "major",
+        "message": "Bare except clause, catch specific exceptions",
+    },
+    {
+        "pattern": "except Exception",
+        "severity": "minor",
+        "message": "Broad exception catch, consider being more specific",
+    },
 ]
 
 PERFORMANCE_PATTERNS: list[dict[str, Any]] = [
-    {"pattern": "for.*in.*\\.query\\(", "severity": "minor", "message": "Possible N+1 query pattern"},
-    {"pattern": "sleep\\(", "severity": "minor", "message": "Hardcoded sleep, consider async approach"},
-    {"pattern": "\\.all\\(\\)", "severity": "minor", "message": "Loading all records, consider pagination"},
+    {
+        "pattern": "for.*in.*\\.query\\(",
+        "severity": "minor",
+        "message": "Possible N+1 query pattern",
+    },
+    {
+        "pattern": "sleep\\(",
+        "severity": "minor",
+        "message": "Hardcoded sleep, consider async approach",
+    },
+    {
+        "pattern": "\\.all\\(\\)",
+        "severity": "minor",
+        "message": "Loading all records, consider pagination",
+    },
 ]
 
 SEVERITY_SCORES: dict[str, float] = {
@@ -60,12 +133,27 @@ SEVERITY_SCORES: dict[str, float] = {
 
 class CodeReviewAgent(BaseAgent):
     agent_type = "code_review"
-    description = "Reviews code for correctness, security, performance, maintainability, and consistency"
+    description = (
+        "Reviews code for correctness, security, "
+        "performance, maintainability, and consistency"
+    )
 
-    review_dimensions = ["correctness", "security", "performance", "maintainability", "consistency"]
+    review_dimensions = [
+        "correctness", "security", "performance",
+        "maintainability", "consistency",
+    ]
 
-    def __init__(self, llm_client: Any = None, tool_registry: Optional[ToolRegistry] = None) -> None:
-        super().__init__(llm_client=llm_client, tool_registry=tool_registry)
+    def __init__(
+        self,
+        llm_client: Any = None,
+        tool_registry: ToolRegistry | None = None,
+        metrics_collector: Any | None = None,
+    ) -> None:
+        super().__init__(
+            llm_client=llm_client,
+            tool_registry=tool_registry,
+            metrics_collector=metrics_collector,
+        )
 
     def process(self, input_data: Any, context: AgentContext) -> AgentResult:
         if isinstance(input_data, dict):

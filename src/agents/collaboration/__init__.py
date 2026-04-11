@@ -1,12 +1,18 @@
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
-from src.agents.base import BaseAgent, AgentContext, AgentResult, ToolRegistry
-from src.collaboration.conflict import ConflictDetector, Conflict, ConflictType
-from src.collaboration.handoff import HandoffManager, HandoffPackage, HandoffStatus
+from src.agents.base import AgentContext, AgentResult, BaseAgent, ToolRegistry
+from src.collaboration.conflict import Conflict, ConflictDetector, ConflictType
+from src.collaboration.handoff import (
+    HandoffManager,
+    HandoffPackage,
+)
+from src.collaboration.handoff import (
+    HandoffStatus as HandoffStatus,
+)
+from src.collaboration.notifier import NotificationChannel, NotificationRouter
 from src.collaboration.scheduler import TimezoneAwareScheduler
-from src.collaboration.notifier import NotificationRouter, NotificationChannel
 from src.infra.lock import DistributedLockManager, LockMode
 
 
@@ -17,14 +23,19 @@ class CollaborationAgent(BaseAgent):
     def __init__(
         self,
         llm_client: Any = None,
-        tool_registry: Optional[ToolRegistry] = None,
-        lock_manager: Optional[DistributedLockManager] = None,
-        handoff_manager: Optional[HandoffManager] = None,
-        conflict_detector: Optional[ConflictDetector] = None,
-        scheduler: Optional[TimezoneAwareScheduler] = None,
-        notifier: Optional[NotificationRouter] = None,
+        tool_registry: ToolRegistry | None = None,
+        lock_manager: DistributedLockManager | None = None,
+        handoff_manager: HandoffManager | None = None,
+        conflict_detector: ConflictDetector | None = None,
+        scheduler: TimezoneAwareScheduler | None = None,
+        notifier: NotificationRouter | None = None,
+        metrics_collector: Any | None = None,
     ) -> None:
-        super().__init__(llm_client=llm_client, tool_registry=tool_registry)
+        super().__init__(
+            llm_client=llm_client,
+            tool_registry=tool_registry,
+            metrics_collector=metrics_collector,
+        )
         self.lock_mgr = lock_manager or DistributedLockManager()
         self.handoff_mgr = handoff_manager or HandoffManager()
         self.conflict_detector = conflict_detector or ConflictDetector()
@@ -62,7 +73,7 @@ class CollaborationAgent(BaseAgent):
     def _coordinate_task(self, data: dict[str, Any], context: AgentContext) -> AgentResult:
         resource_type = data.get("resource_type", "document")
         resource_id = data.get("resource_id", "")
-        assignees = data.get("assignees", [])
+        data.get("assignees", [])
 
         conflicts = self.conflict_detector.detect_write_write_conflict(
             resource_type, resource_id, "", "", "coordinator", "coordinator",
@@ -182,20 +193,46 @@ class CollaborationAgent(BaseAgent):
     def _tool_check_availability(self, agent_or_user: str = "", **kwargs: Any) -> dict[str, Any]:
         return {"available": True, "agent": agent_or_user}
 
-    def _tool_schedule_handoff(self, from_tz: str = "UTC", to_tz: str = "UTC", **kwargs: Any) -> dict[str, Any]:
+    def _tool_schedule_handoff(
+        self,
+        from_tz: str = "UTC",
+        to_tz: str = "UTC",
+        **kwargs: Any,
+    ) -> dict[str, Any]:
         result = self.scheduler.schedule_handoff(from_tz, to_tz)
         return {"mode": result.mode.value, "message": result.message}
 
-    def _tool_detect_conflicts(self, resource_type: str = "", resource_id: str = "", **kwargs: Any) -> dict[str, Any]:
-        return {"conflicts": False, "resource": f"{resource_type}:{resource_id}"}
+    def _tool_detect_conflicts(
+        self,
+        resource_type: str = "",
+        resource_id: str = "",
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        return {
+            "conflicts": False,
+            "resource": f"{resource_type}:{resource_id}",
+        }
 
     def _tool_create_handoff(self, **kwargs: Any) -> dict[str, Any]:
         return {"handoff_id": "mock-handoff-id"}
 
-    def _tool_acquire_lock(self, resource_type: str = "", resource_id: str = "", requester: str = "", **kwargs: Any) -> dict[str, Any]:
-        result = self.lock_mgr.acquire_lock(resource_type, resource_id, requester)
+    def _tool_acquire_lock(
+        self,
+        resource_type: str = "",
+        resource_id: str = "",
+        requester: str = "",
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        result = self.lock_mgr.acquire_lock(
+            resource_type, resource_id, requester,
+        )
         return {"success": result.success, "lock_id": result.lock_id}
 
-    def _tool_release_lock(self, lock_id: str = "", requester: str = "", **kwargs: Any) -> dict[str, Any]:
+    def _tool_release_lock(
+        self,
+        lock_id: str = "",
+        requester: str = "",
+        **kwargs: Any,
+    ) -> dict[str, Any]:
         released = self.lock_mgr.release_lock(lock_id, requester)
         return {"released": released}

@@ -1,4 +1,5 @@
 from src.workflow.engine import (
+    STANDARD_WORKFLOWS,
     GateCondition,
     GateOperator,
     StepStatus,
@@ -10,7 +11,6 @@ from src.workflow.engine import (
     WorkflowStatus,
     WorkflowStep,
     WorkflowTimeoutError,
-    STANDARD_WORKFLOWS,
 )
 
 __all__ = [

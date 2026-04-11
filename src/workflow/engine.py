@@ -4,13 +4,15 @@ import re
 import time
 import uuid
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, Optional
+from enum import StrEnum
+from typing import Any
 
 import yaml
 
+from src.metrics.collector import MetricEventType, MetricsCollector, get_default_collector
 
-class StepType(str, Enum):
+
+class StepType(StrEnum):
     AGENT = "agent"
     HUMAN_APPROVAL = "human_approval"
     CONDITION = "condition"
@@ -18,7 +20,7 @@ class StepType(str, Enum):
     SUB_WORKFLOW = "sub_workflow"
 
 
-class StepStatus(str, Enum):
+class StepStatus(StrEnum):
     PENDING = "pending"
     RUNNING = "running"
     COMPLETED = "completed"
@@ -28,7 +30,7 @@ class StepStatus(str, Enum):
     TIMED_OUT = "timed_out"
 
 
-class WorkflowStatus(str, Enum):
+class WorkflowStatus(StrEnum):
     PENDING = "pending"
     RUNNING = "running"
     COMPLETED = "completed"
@@ -37,7 +39,7 @@ class WorkflowStatus(str, Enum):
     CANCELLED = "cancelled"
 
 
-class GateOperator(str, Enum):
+class GateOperator(StrEnum):
     EQ = "eq"
     NEQ = "neq"
     GT = "gt"
@@ -147,11 +149,16 @@ class WorkflowExecution:
 
 
 class WorkflowEngine:
-    def __init__(self, agent_registry: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        agent_registry: dict[str, Any] | None = None,
+        metrics_collector: MetricsCollector | None = None,
+    ) -> None:
         self.agent_registry: dict[str, Any] = agent_registry or {}
         self._definitions: dict[str, WorkflowDefinition] = {}
         self._executions: dict[str, WorkflowExecution] = {}
         self._event_handlers: list[Any] = []
+        self._metrics: MetricsCollector = metrics_collector or get_default_collector()
 
     def register_agent(self, agent_type: str, agent: Any) -> None:
         self.agent_registry[agent_type] = agent
@@ -159,7 +166,7 @@ class WorkflowEngine:
     def register_definition(self, definition: WorkflowDefinition) -> None:
         self._definitions[definition.id] = definition
 
-    def get_definition(self, workflow_id: str) -> Optional[WorkflowDefinition]:
+    def get_definition(self, workflow_id: str) -> WorkflowDefinition | None:
         return self._definitions.get(workflow_id)
 
     def load_definition_from_yaml(self, yaml_str: str) -> WorkflowDefinition:
@@ -234,6 +241,14 @@ class WorkflowEngine:
         )
         self._executions[execution.id] = execution
 
+        self._metrics.record_event(
+            MetricEventType.WORKFLOW_STARTED,
+            source="workflow_engine",
+            workflow_id=workflow_id,
+            task_id=execution.id,
+            data={"execution_id": execution.id},
+        )
+
         try:
             self._run_steps(definition.steps, execution, definition.timeout_seconds)
             if execution.status == WorkflowStatus.RUNNING:
@@ -245,6 +260,17 @@ class WorkflowEngine:
             execution.status = WorkflowStatus.CANCELLED
         finally:
             execution.completed_at = time.time()
+            self._metrics.record_event(
+                MetricEventType.WORKFLOW_COMPLETED,
+                source="workflow_engine",
+                workflow_id=workflow_id,
+                task_id=execution.id,
+                data={
+                    "execution_id": execution.id,
+                    "status": execution.status.value,
+                    "duration_seconds": execution.duration_seconds,
+                },
+            )
 
         return execution
 
@@ -304,14 +330,40 @@ class WorkflowEngine:
                 step.status = StepStatus.FAILED
                 execution.status = WorkflowStatus.FAILED
                 execution.error = f"Step '{step.name}' failed: {e}"
+                step.completed_at = time.time()
+                self._metrics.record_event(
+                    MetricEventType.WORKFLOW_STEP_COMPLETED,
+                    source="workflow_engine",
+                    workflow_id=execution.workflow_id,
+                    task_id=execution.id,
+                    data={
+                        "step_id": step.id,
+                        "step_name": step.name,
+                        "step_type": step.type.value,
+                        "step_status": step.status.value,
+                        "automated": step.type == StepType.AGENT,
+                        "error": str(e),
+                    },
+                )
                 return
 
             step.completed_at = time.time()
+            self._metrics.record_event(
+                MetricEventType.WORKFLOW_STEP_COMPLETED,
+                source="workflow_engine",
+                workflow_id=execution.workflow_id,
+                task_id=execution.id,
+                data={
+                    "step_id": step.id,
+                    "step_name": step.name,
+                    "step_type": step.type.value,
+                    "step_status": step.status.value,
+                    "automated": step.type == StepType.AGENT,
+                },
+            )
             if step.output_key and step.result is not None:
                 execution.step_results[step.id] = step.result
-                if isinstance(step.result, dict):
-                    execution.context[step.output_key] = step.result
-                elif hasattr(step.result, "__dict__"):
+                if isinstance(step.result, dict) or hasattr(step.result, "__dict__"):
                     execution.context[step.output_key] = step.result
                 else:
                     execution.context[step.output_key] = step.result
@@ -373,7 +425,8 @@ class WorkflowEngine:
         import concurrent.futures
 
         results = {}
-        with concurrent.futures.ThreadPoolExecutor(max_workers=len(step.parallel_steps) or 1) as executor:
+        max_workers = len(step.parallel_steps) or 1
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
             futures = {}
             for p_step in step.parallel_steps:
                 future = executor.submit(self._run_single_step, p_step, execution)
@@ -412,7 +465,7 @@ class WorkflowEngine:
                 return i
         return -1
 
-    def get_execution(self, execution_id: str) -> Optional[WorkflowExecution]:
+    def get_execution(self, execution_id: str) -> WorkflowExecution | None:
         return self._executions.get(execution_id)
 
     def cancel_execution(self, execution_id: str) -> bool:

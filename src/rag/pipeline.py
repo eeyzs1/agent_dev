@@ -1,15 +1,14 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 import uuid
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, Optional
+from enum import StrEnum
+from typing import Any
 
 
-class DocumentType(str, Enum):
+class DocumentType(StrEnum):
     PRD = "prd"
     TDD = "tdd"
     TCD = "tcd"
@@ -73,7 +72,7 @@ class SimpleEmbedding:
 def cosine_similarity(a: list[float], b: list[float]) -> float:
     if len(a) != len(b) or not a:
         return 0.0
-    dot = sum(x * y for x, y in zip(a, b))
+    dot = sum(x * y for x, y in zip(a, b, strict=False))
     norm_a = math.sqrt(sum(x * x for x in a))
     norm_b = math.sqrt(sum(x * x for x in b))
     if norm_a == 0 or norm_b == 0:
@@ -99,7 +98,7 @@ class RAGPipeline:
     def index_documents(self, docs: list[KnowledgeDocument]) -> list[str]:
         texts = [d.content for d in docs]
         embeddings = self.embedding.embed_batch(texts)
-        for doc, emb in zip(docs, embeddings):
+        for doc, emb in zip(docs, embeddings, strict=False):
             doc.embedding = emb
             self._documents[doc.id] = doc
             self._index[doc.id] = doc.embedding
@@ -145,7 +144,11 @@ class RAGPipeline:
                 continue
 
             semantic_score = cosine_similarity(query_embedding, doc_embedding)
-            keyword_score = keyword_scores.get(doc_id, 0.0) / max_keyword if max_keyword > 0 else 0.0
+            keyword_score = (
+                keyword_scores.get(doc_id, 0.0) / max_keyword
+                if max_keyword > 0
+                else 0.0
+            )
             combined_score = 0.6 * semantic_score + 0.4 * keyword_score
 
             if combined_score >= min_score:
@@ -179,30 +182,46 @@ class RAGPipeline:
             snippet = snippet + "..."
         return snippet
 
-    def get_document(self, doc_id: str) -> Optional[KnowledgeDocument]:
+    def get_document(self, doc_id: str) -> KnowledgeDocument | None:
         return self._documents.get(doc_id)
 
     def delete_document(self, doc_id: str) -> bool:
         if doc_id in self._documents:
-            del self._documents[doc_id]
+            self._documents.pop(doc_id)
             self._index.pop(doc_id, None)
-            for word in list(self._content_index.keys()):
-                self._content_index[word].pop(doc_id, None)
-                if not self._content_index[word]:
-                    del self._content_index[word]
+            words_to_remove: list[str] = []
+            for word, doc_positions in self._content_index.items():
+                if doc_id in doc_positions:
+                    del doc_positions[doc_id]
+                if not doc_positions:
+                    words_to_remove.append(word)
+            for word in words_to_remove:
+                del self._content_index[word]
             return True
         return False
 
-    def update_document(self, doc_id: str, content: str) -> Optional[KnowledgeDocument]:
+    def update_document(self, doc_id: str, content: str) -> KnowledgeDocument | None:
         doc = self._documents.get(doc_id)
         if not doc:
             return None
+        old_content = doc.content
         doc.content = content
         doc.embedding = self.embedding.embed(content)
         doc.version += 1
         self._index[doc_id] = doc.embedding
-        self._build_content_index(doc)
+        self._rebuild_content_index_for_doc(doc_id, old_content, doc)
         return doc
+
+    def _rebuild_content_index_for_doc(
+        self, doc_id: str, old_content: str, doc: KnowledgeDocument,
+    ) -> None:
+        old_words = set(old_content.lower().split())
+        for word in old_words:
+            if word in self._content_index and doc_id in self._content_index[word]:
+                del self._content_index[word][doc_id]
+                if not self._content_index[word]:
+                    del self._content_index[word]
+        self._build_content_index(doc)
 
     def get_stats(self) -> IndexStats:
         by_type: dict[str, int] = {}
@@ -241,7 +260,12 @@ class CrossRegionSync:
     def register_region(self, region: str, pipeline: RAGPipeline) -> None:
         self._regions[region] = pipeline
 
-    def sync_document(self, doc: KnowledgeDocument, source_region: str, target_regions: list[str]) -> dict[str, bool]:
+    def sync_document(
+        self,
+        doc: KnowledgeDocument,
+        source_region: str,
+        target_regions: list[str],
+    ) -> dict[str, bool]:
         results = {}
         for target in target_regions:
             pipeline = self._regions.get(target)

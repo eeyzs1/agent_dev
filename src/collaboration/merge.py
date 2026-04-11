@@ -50,7 +50,9 @@ class ThreeWayMerger:
                 auto_resolved_count=len(theirs_changes) + len(ours_changes),
             )
 
-        merged = self._merge_with_conflicts(base_lines, theirs_changes, ours_changes, conflict_regions)
+        merged = self._merge_with_conflicts(
+            base_lines, theirs_changes, ours_changes, conflict_regions,
+        )
         return MergeResult(
             success=False,
             merged_content=merged,
@@ -141,20 +143,17 @@ class ThreeWayMerger:
             for i in range(bs, be):
                 conflict_base_ranges.add(i)
 
-        non_conflict_theirs = [
-            c for c in theirs
-            if not any(
-                self._ranges_overlap(c["base_start"], c["base_end"], cr["base_range"][0], cr["base_range"][1])
+        def _overlaps_conflict(change: dict[str, Any]) -> bool:
+            return any(
+                self._ranges_overlap(
+                    change["base_start"], change["base_end"],
+                    cr["base_range"][0], cr["base_range"][1],
+                )
                 for cr in conflict_regions
             )
-        ]
-        non_conflict_ours = [
-            c for c in ours
-            if not any(
-                self._ranges_overlap(c["base_start"], c["base_end"], cr["base_range"][0], cr["base_range"][1])
-                for cr in conflict_regions
-            )
-        ]
+
+        non_conflict_theirs = [c for c in theirs if not _overlaps_conflict(c)]
+        non_conflict_ours = [c for c in ours if not _overlaps_conflict(c)]
 
         all_safe = sorted(
             non_conflict_theirs + non_conflict_ours,

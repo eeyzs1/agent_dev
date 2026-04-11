@@ -26,7 +26,8 @@ class ConfluenceAdapter(DocumentAdapter):
                 if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
                     self.in_heading = True
                     if self.current_heading and self.current_content:
-                        self.sections[self.current_heading] = "\n".join(self.current_content).strip()
+                        joined = "\n".join(self.current_content)
+                        self.sections[self.current_heading] = joined.strip()
                     self.current_content = []
                 if tag == "body":
                     self.in_body = True

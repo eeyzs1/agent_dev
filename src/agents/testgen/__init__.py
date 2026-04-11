@@ -1,16 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
-from src.agents.base import BaseAgent, AgentContext, AgentResult, ToolRegistry
+from src.agents.base import AgentContext, AgentResult, BaseAgent, ToolRegistry
 
 
 @dataclass
 class TestOutput:
     test_files: list[TestFile] = field(default_factory=list)
-    results: Optional[TestRunResult] = None
-    coverage: Optional[CoverageReport] = None
+    results: TestRunResult | None = None
+    coverage: CoverageReport | None = None
     summary: str = ""
 
 
@@ -124,18 +124,37 @@ class TestGenerationAgent(BaseAgent):
     agent_type = "test_generation"
     description = "Generates test cases based on requirements and code"
 
-    def __init__(self, llm_client: Any = None, tool_registry: Optional[ToolRegistry] = None) -> None:
-        super().__init__(llm_client=llm_client, tool_registry=tool_registry)
-        self.tools.register("search_test_patterns", self._tool_search_test_patterns)
-        self.tools.register("analyze_coverage", self._tool_analyze_coverage)
+    def __init__(
+        self,
+        llm_client: Any = None,
+        tool_registry: ToolRegistry | None = None,
+        metrics_collector: Any | None = None,
+    ) -> None:
+        super().__init__(
+            llm_client=llm_client,
+            tool_registry=tool_registry,
+            metrics_collector=metrics_collector,
+        )
+        self.tools.register(
+            "search_test_patterns", self._tool_search_test_patterns,
+        )
+        self.tools.register(
+            "analyze_coverage", self._tool_analyze_coverage,
+        )
 
     def process(self, input_data: Any, context: AgentContext) -> AgentResult:
         if not isinstance(input_data, dict):
-            return AgentResult(success=False, errors=["Input must be a dict with 'spec', 'code_output', and optional 'tcd'"])
+            return AgentResult(
+                success=False,
+                errors=[
+                    "Input must be a dict with "
+                    "'spec', 'code_output', and optional 'tcd'"
+                ],
+            )
 
         spec = input_data.get("spec", [])
         code_output = input_data.get("code_output")
-        tcd = input_data.get("tcd")
+        input_data.get("tcd")
         language = input_data.get("language", "python")
 
         test_files: list[TestFile] = []

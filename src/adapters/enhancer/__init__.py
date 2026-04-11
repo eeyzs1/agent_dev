@@ -4,7 +4,7 @@ from typing import Any
 
 from src.adapters.base import DocumentAdapter, IntermediateDoc
 from src.uds.models import UDSDocument, parse_uds_document
-from src.uds.validator import UDSValidator
+from src.uds.validator import UDSValidator as UDSValidator
 
 
 class EnhancerAdapter(DocumentAdapter):
@@ -48,7 +48,13 @@ class EnhancerAdapter(DocumentAdapter):
         for req in data.get("requirements", []):
             if not req.get("acceptance_criteria"):
                 req["acceptance_criteria"] = [
-                    {"criterion": f"Verify {req.get('title', 'requirement')} works as expected", "priority": "must"}
+                    {
+                        "criterion": (
+                            f"Verify {req.get('title', 'requirement')} "
+                            "works as expected"
+                        ),
+                        "priority": "must",
+                    }
                 ]
             if not req.get("description") and req.get("title"):
                 req["description"] = f"Implementation of {req['title']}"
@@ -67,7 +73,10 @@ class EnhancerAdapter(DocumentAdapter):
 
         for risk in data.get("risk_assessment", []):
             if not risk.get("mitigation"):
-                risk["mitigation"] = f"Monitor and address {risk.get('risk', 'this risk')} proactively"
+                risk["mitigation"] = (
+                    f"Monitor and address "
+                    f"{risk.get('risk', 'this risk')} proactively"
+                )
 
         return data
 

@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, Optional
+from enum import StrEnum
+from typing import Any
 
 
-class TenantIsolationLevel(str, Enum):
+class TenantIsolationLevel(StrEnum):
     PROJECT = "project"
     TEAM = "team"
     REGION = "region"
@@ -32,14 +32,14 @@ class TenantManager:
         self._tenants[tenant.id] = tenant
         return tenant
 
-    def get_tenant(self, tenant_id: str) -> Optional[Tenant]:
+    def get_tenant(self, tenant_id: str) -> Tenant | None:
         return self._tenants.get(tenant_id)
 
     def assign_resource(self, resource_type: str, resource_id: str, tenant_id: str) -> None:
         key = f"{resource_type}:{resource_id}"
         self._resource_tenants[key] = tenant_id
 
-    def get_resource_tenant(self, resource_type: str, resource_id: str) -> Optional[str]:
+    def get_resource_tenant(self, resource_type: str, resource_id: str) -> str | None:
         key = f"{resource_type}:{resource_id}"
         return self._resource_tenants.get(key)
 
@@ -83,10 +83,7 @@ class TenantManager:
             if rule_region == target_region:
                 return "allow" in policy.lower() or "store" in policy.lower()
 
-        if tenant.allowed_regions and target_region not in tenant.allowed_regions:
-            return False
-
-        return True
+        return not (tenant.allowed_regions and target_region not in tenant.allowed_regions)
 
     def list_tenants(self, region: str = "") -> list[Tenant]:
         tenants = list(self._tenants.values())

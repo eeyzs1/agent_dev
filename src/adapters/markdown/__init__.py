@@ -103,9 +103,18 @@ class MarkdownAdapter(DocumentAdapter):
         tdd_indicators = ["技术方案", "架构", "architecture", "tdd", "实现计划"]
         tcd_indicators = ["测试用例", "test case", "tcd", "测试套件", "test suite"]
 
-        prd_score = sum(1 for ind in prd_indicators if ind in content_lower or ind in section_keys_lower)
-        tdd_score = sum(1 for ind in tdd_indicators if ind in content_lower or ind in section_keys_lower)
-        tcd_score = sum(1 for ind in tcd_indicators if ind in content_lower or ind in section_keys_lower)
+        prd_score = sum(
+            1 for ind in prd_indicators
+            if ind in content_lower or ind in section_keys_lower
+        )
+        tdd_score = sum(
+            1 for ind in tdd_indicators
+            if ind in content_lower or ind in section_keys_lower
+        )
+        tcd_score = sum(
+            1 for ind in tcd_indicators
+            if ind in content_lower or ind in section_keys_lower
+        )
 
         scores = {"PRD": prd_score, "TDD": tdd_score, "TCD": tcd_score}
         return max(scores, key=scores.get) if max(scores.values()) > 0 else "PRD"
@@ -119,7 +128,7 @@ class MarkdownAdapter(DocumentAdapter):
         return {
             "document_type": "PRD",
             "metadata": {
-                "id": self._generate_id("PRD", intermediate.title),
+                "id": self.generate_doc_id("PRD", intermediate.title),
                 "title": intermediate.title,
                 "author": "markdown_adapter",
             },
@@ -141,7 +150,7 @@ class MarkdownAdapter(DocumentAdapter):
         return {
             "document_type": "TDD",
             "metadata": {
-                "id": self._generate_id("TDD", intermediate.title),
+                "id": self.generate_doc_id("TDD", intermediate.title),
                 "title": intermediate.title,
                 "author": "markdown_adapter",
             },
@@ -161,7 +170,7 @@ class MarkdownAdapter(DocumentAdapter):
         return {
             "document_type": "TCD",
             "metadata": {
-                "id": self._generate_id("TCD", intermediate.title),
+                "id": self.generate_doc_id("TCD", intermediate.title),
                 "title": intermediate.title,
                 "author": "markdown_adapter",
             },
@@ -209,7 +218,8 @@ class MarkdownAdapter(DocumentAdapter):
             if len(table) < 2:
                 continue
             header = [h.lower() for h in table[0]]
-            if any(kw in " ".join(header) for kw in ["字段", "field", "名称", "name", "类型", "type"]):
+            field_keywords = ["字段", "field", "名称", "name", "类型", "type"]
+            if any(kw in " ".join(header) for kw in field_keywords):
                 fields: list[dict[str, Any]] = []
                 for row in table[1:]:
                     if len(row) >= 2:
@@ -244,7 +254,8 @@ class MarkdownAdapter(DocumentAdapter):
             if len(table) < 2:
                 continue
             header = [h.lower() for h in table[0]]
-            if any(kw in " ".join(header) for kw in ["组件", "component", "职责", "responsibility"]):
+            comp_keywords = ["组件", "component", "职责", "responsibility"]
+            if any(kw in " ".join(header) for kw in comp_keywords):
                 for row in table[1:]:
                     if row:
                         components.append({
@@ -304,7 +315,13 @@ class MarkdownAdapter(DocumentAdapter):
             if not line:
                 continue
 
-            if line.startswith("#") or (line and not line.startswith("-") and not line.startswith("*")):
+            is_heading = line.startswith("#")
+            is_plain = (
+                line
+                and not line.startswith("-")
+                and not line.startswith("*")
+            )
+            if is_heading or is_plain:
                 if current_phase:
                     plan.append(current_phase)
                 current_phase = {"phase": line.lstrip("#").strip(), "tasks": []}
@@ -357,7 +374,11 @@ class MarkdownAdapter(DocumentAdapter):
                     cases.append({
                         "id": f"TC-{i + 1}",
                         "title": row[0] if row else f"Test Case {i + 1}",
-                        "steps": [{"action": row[1], "expected": row[2]} if len(row) > 2 else {"action": row[0] if row else ""}],
+                        "steps": (
+                            [{"action": row[1], "expected": row[2]}]
+                            if len(row) > 2
+                            else [{"action": row[0] if row else ""}]
+                        ),
                     })
                 suites.append({
                     "name": "Imported Test Suite",
@@ -366,11 +387,3 @@ class MarkdownAdapter(DocumentAdapter):
                 })
 
         return suites
-
-    def _generate_id(self, doc_type: str, title: str) -> str:
-        import hashlib
-        safe_name = re.sub(r"[^a-zA-Z0-9]", "-", title[:30]).strip("-")
-        if not safe_name:
-            hash_suffix = hashlib.md5(title.encode()).hexdigest()[:8]
-            safe_name = f"doc-{hash_suffix}"
-        return f"{doc_type}-{safe_name}-001"

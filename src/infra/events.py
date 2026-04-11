@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, Callable, Optional
+from enum import StrEnum
+from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
-class EventSeverity(str, Enum):
+class EventSeverity(StrEnum):
     INFO = "info"
     WARNING = "warning"
     ERROR = "error"
@@ -86,14 +90,14 @@ class EventBus:
             try:
                 handler(event)
             except Exception:
-                pass
+                logger.exception("Event handler failed for %s", event.event_type)
 
         wildcard_handlers = self._handlers.get("*", [])
         for handler in wildcard_handlers:
             try:
                 handler(event)
             except Exception:
-                pass
+                logger.exception("Wildcard handler failed for %s", event.event_type)
 
     def _publish_to_kafka(self, event: Event) -> None:
         topic = self._get_topic_for_event(event)
@@ -104,7 +108,7 @@ class EventBus:
                 value=event.to_json().encode(),
             )
         except Exception:
-            pass
+            logger.exception("Failed to publish event to Kafka topic %s", topic)
 
     def _get_topic_for_event(self, event: Event) -> str:
         event_type_lower = event.event_type.lower()
@@ -127,9 +131,9 @@ class EventBus:
 
     def get_events(
         self,
-        event_type: Optional[str] = None,
-        source: Optional[str] = None,
-        since: Optional[float] = None,
+        event_type: str | None = None,
+        source: str | None = None,
+        since: float | None = None,
         limit: int = 100,
     ) -> list[Event]:
         events = self._event_log

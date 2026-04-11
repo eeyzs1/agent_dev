@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-import difflib
 import hashlib
 import time
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, Optional
+from enum import StrEnum
+from typing import Any
 
 
-class ConflictType(str, Enum):
+class ConflictType(StrEnum):
     WRITE_WRITE = "write_write"
     HUMAN_AGENT = "human_agent"
     AGENT_AGENT = "agent_agent"
@@ -16,7 +15,7 @@ class ConflictType(str, Enum):
     INDEX_CONFLICT = "index_conflict"
 
 
-class ResolutionStrategy(str, Enum):
+class ResolutionStrategy(StrEnum):
     AUTO_MERGED = "auto_merged"
     MANUAL = "manual"
     HUMAN_WINS = "human_wins"
@@ -40,7 +39,9 @@ class Conflict:
 
     def __post_init__(self):
         if not self.id:
-            self.id = f"conflict-{hashlib.md5(f'{self.resource_type}:{self.resource_id}:{time.time()}'.encode()).hexdigest()[:12]}"
+            raw = f"{self.resource_type}:{self.resource_id}:{time.time()}"
+            hash_val = hashlib.md5(raw.encode()).hexdigest()[:12]
+            self.id = f"conflict-{hash_val}"
 
 
 @dataclass
@@ -73,7 +74,7 @@ class ConflictDetector:
         new_content: str,
         modifier: str,
         modifier_type: str = "agent",
-    ) -> Optional[Conflict]:
+    ) -> Conflict | None:
         key = f"{resource_type}:{resource_id}"
         current_version = self._version_store.get(key)
 
@@ -99,7 +100,7 @@ class ConflictDetector:
         content_b: str,
         holder_a: str = "a",
         holder_b: str = "b",
-    ) -> Optional[Conflict]:
+    ) -> Conflict | None:
         hash_a = hashlib.md5(content_a.encode()).hexdigest()
         hash_b = hashlib.md5(content_b.encode()).hexdigest()
 
@@ -154,7 +155,10 @@ class ConflictDetector:
         return Resolution(
             strategy=ResolutionStrategy.PRIORITY_QUEUE,
             action="serialize_execution",
-            notification=f"Agent conflict, queuing {conflict.our_holder} after {conflict.their_holder}",
+            notification=(
+                f"Agent conflict, queuing {conflict.our_holder} "
+                f"after {conflict.their_holder}"
+            ),
             winner=conflict.their_holder,
         )
 
