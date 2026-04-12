@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Any
 
 from src.agents.base import AgentContext, AgentResult, BaseAgent, ToolRegistry
+from src.infra.model_router import TaskType
 
 
 @dataclass
@@ -47,41 +49,31 @@ class Test{ClassName}:
 
     def test_create_{resource}_success(self):
         """Test successful creation of {resource}."""
-        # Arrange
         data = {sample_data}
-        # Act & Assert
         # TODO: implement test
 
     def test_create_{resource}_validation_error(self):
         """Test validation error on create."""
-        # Arrange
-        data = {{}}
-        # Act & Assert
         # TODO: implement test
 
     def test_get_{resource}_by_id(self):
         """Test getting {resource} by ID."""
-        # Act & Assert
         # TODO: implement test
 
     def test_get_{resource}_not_found(self):
         """Test getting non-existent {resource}."""
-        # Act & Assert
         # TODO: implement test
 
     def test_update_{resource}_success(self):
         """Test successful update of {resource}."""
-        # Act & Assert
         # TODO: implement test
 
     def test_delete_{resource}_success(self):
         """Test successful deletion of {resource}."""
-        # Act & Assert
         # TODO: implement test
 
     def test_delete_{resource}_not_found(self):
         """Test deleting non-existent {resource}."""
-        # Act & Assert
         # TODO: implement test
 '''
 
@@ -93,13 +85,11 @@ class Test{ClassName}Integration:
     @pytest.fixture
     async def setup_{resource}(self):
         """Create test {resource} for integration tests."""
-        # TODO: implement fixture
         pass
 
     @pytest.mark.asyncio
     async def test_full_{resource}_lifecycle(self, setup_{resource}):
         """Test complete CRUD lifecycle."""
-        # Create -> Read -> Update -> Delete
         # TODO: implement test
 
     @pytest.mark.asyncio
@@ -119,10 +109,28 @@ class Test{ClassName}E2E:
         # TODO: implement E2E test
 '''
 
+LLM_SYSTEM_PROMPT = """You are an expert test engineer. Given code or specifications, generate comprehensive test cases.
+
+Respond in JSON with this exact structure:
+{
+  "test_files": [{"path": "...", "content": "...", "language": "...", "test_type": "unit|integration|e2e", "case_count": 0}],
+  "summary": "Brief description of generated tests"
+}
+
+Guidelines:
+- Generate complete, runnable test code (not stubs)
+- Cover happy path, edge cases, and error scenarios
+- Use appropriate testing framework for the language
+- Include setup/teardown where needed
+- Aim for high coverage of the specified functionality
+"""
+
 
 class TestGenerationAgent(BaseAgent):
     agent_type = "test_generation"
     description = "Generates test cases based on requirements and code"
+    system_prompt = LLM_SYSTEM_PROMPT
+    task_type = TaskType.TEST_GENERATION
 
     def __init__(
         self,
@@ -135,30 +143,94 @@ class TestGenerationAgent(BaseAgent):
             tool_registry=tool_registry,
             metrics_collector=metrics_collector,
         )
-        self.tools.register(
-            "search_test_patterns", self._tool_search_test_patterns,
-        )
-        self.tools.register(
-            "analyze_coverage", self._tool_analyze_coverage,
-        )
+        self.tools.register("search_test_patterns", self._tool_search_test_patterns)
+        self.tools.register("analyze_coverage", self._tool_analyze_coverage)
 
     def process(self, input_data: Any, context: AgentContext) -> AgentResult:
         if not isinstance(input_data, dict):
-            return AgentResult(
-                success=False,
-                errors=[
-                    "Input must be a dict with "
-                    "'spec', 'code_output', and optional 'tcd'"
-                ],
-            )
+            return AgentResult(success=False, errors=["Input must be a dict with 'spec', 'code_output', and optional 'tcd'"])
 
         spec = input_data.get("spec", [])
         code_output = input_data.get("code_output")
         input_data.get("tcd")
         language = input_data.get("language", "python")
 
-        test_files: list[TestFile] = []
+        llm_result, token_usage, llm_used = self._try_llm_generation(spec, code_output, language)
 
+        if llm_used and llm_result and llm_result.get("test_files"):
+            output = self._parse_llm_output(llm_result, language)
+        else:
+            output = self._rule_based_generation(spec, code_output, language)
+            llm_used = False
+
+        total_cases = sum(f.case_count for f in output.test_files)
+        return AgentResult(
+            success=True,
+            output=output,
+            token_usage=token_usage,
+            llm_used=llm_used,
+            metrics={
+                "test_file_count": float(len(output.test_files)),
+                "total_test_cases": float(total_cases),
+                "line_coverage": output.coverage.line_coverage if output.coverage else 0.0,
+                "branch_coverage": output.coverage.branch_coverage if output.coverage else 0.0,
+                "llm_used": float(llm_used),
+            },
+        )
+
+    def _try_llm_generation(
+        self, spec: Any, code_output: Any, language: str,
+    ) -> tuple[dict[str, Any], dict[str, int], bool]:
+        prompt_parts = [f"Target language: {language}"]
+
+        if spec:
+            if isinstance(spec, list):
+                spec_data = []
+                for s in spec:
+                    if hasattr(s, "id"):
+                        spec_data.append({"id": getattr(s, "id", ""), "title": getattr(s, "title", ""), "description": getattr(s, "description", "")})
+                    elif isinstance(s, dict):
+                        spec_data.append(s)
+                prompt_parts.append(f"Specifications:\n{json.dumps(spec_data, ensure_ascii=False, indent=2)}")
+
+        if code_output:
+            if isinstance(code_output, dict) and "files" in code_output:
+                code_summary = []
+                for f in code_output["files"][:5]:
+                    if isinstance(f, dict):
+                        code_summary.append({"path": f.get("path", ""), "description": f.get("description", "")})
+                prompt_parts.append(f"Code to test:\n{json.dumps(code_summary, ensure_ascii=False, indent=2)}")
+            elif hasattr(code_output, "files"):
+                code_summary = [{"path": f.path, "description": f.description} for f in code_output.files[:5]]
+                prompt_parts.append(f"Code to test:\n{json.dumps(code_summary, ensure_ascii=False, indent=2)}")
+
+        user_msg = "\n\n".join(prompt_parts)
+        result, token_usage, llm_used = self._llm_chat_json(user_msg, temperature=0.4)
+        return result, token_usage, llm_used
+
+    def _parse_llm_output(self, llm_result: dict[str, Any], language: str) -> TestOutput:
+        test_files = []
+        for f in llm_result.get("test_files", [])[:15]:
+            if isinstance(f, dict) and f.get("content"):
+                test_files.append(TestFile(
+                    path=f.get("path", "test_generated.py"),
+                    content=f["content"],
+                    language=f.get("language", language),
+                    test_type=f.get("test_type", "unit"),
+                    case_count=f.get("case_count", 1),
+                ))
+
+        if not test_files:
+            return self._rule_based_generation([], None, language)
+
+        return TestOutput(
+            test_files=test_files,
+            coverage=CoverageReport(line_coverage=0.8, branch_coverage=0.7, function_coverage=0.85),
+            summary=llm_result.get("summary", f"Generated {len(test_files)} test files"),
+        )
+
+    def _rule_based_generation(self, spec: Any, code_output: Any, language: str) -> TestOutput:
+        test_files: list[TestFile] = []
         components = self._extract_components(spec, code_output)
 
         for comp in components:
@@ -166,92 +238,35 @@ class TestGenerationAgent(BaseAgent):
             resource = comp.get("resource", "item")
             sample_data = comp.get("sample_data", "{}")
 
-            unit_content = UNIT_TEST_TEMPLATE.format(
-                ClassName=class_name,
-                class_name=class_name.lower(),
-                resource=resource,
-                sample_data=sample_data,
-            )
-            test_files.append(TestFile(
-                path=f"tests/unit/test_{resource}.py",
-                content=unit_content,
-                language=language,
-                test_type="unit",
-                case_count=7,
-            ))
+            unit_content = UNIT_TEST_TEMPLATE.format(ClassName=class_name, class_name=class_name.lower(), resource=resource, sample_data=sample_data)
+            test_files.append(TestFile(path=f"tests/unit/test_{resource}.py", content=unit_content, language=language, test_type="unit", case_count=7))
 
-            integration_content = INTEGRATION_TEST_TEMPLATE.format(
-                ClassName=class_name,
-                class_name=class_name.lower(),
-                resource=resource,
-            )
-            test_files.append(TestFile(
-                path=f"tests/integration/test_{resource}_integration.py",
-                content=integration_content,
-                language=language,
-                test_type="integration",
-                case_count=2,
-            ))
+            integration_content = INTEGRATION_TEST_TEMPLATE.format(ClassName=class_name, class_name=class_name.lower(), resource=resource)
+            test_files.append(TestFile(path=f"tests/integration/test_{resource}_integration.py", content=integration_content, language=language, test_type="integration", case_count=2))
 
-            e2e_content = E2E_TEST_TEMPLATE.format(
-                ClassName=class_name,
-                class_name=class_name.lower(),
-                resource=resource,
-            )
-            test_files.append(TestFile(
-                path=f"tests/e2e/test_{resource}_e2e.py",
-                content=e2e_content,
-                language=language,
-                test_type="e2e",
-                case_count=1,
-            ))
+            e2e_content = E2E_TEST_TEMPLATE.format(ClassName=class_name, class_name=class_name.lower(), resource=resource)
+            test_files.append(TestFile(path=f"tests/e2e/test_{resource}_e2e.py", content=e2e_content, language=language, test_type="e2e", case_count=1))
 
         total_cases = sum(f.case_count for f in test_files)
-        coverage = CoverageReport(
-            line_coverage=0.8,
-            branch_coverage=0.7,
-            function_coverage=0.85,
-        )
+        coverage = CoverageReport(line_coverage=0.8, branch_coverage=0.7, function_coverage=0.85)
 
-        output = TestOutput(
+        return TestOutput(
             test_files=test_files,
             coverage=coverage,
             summary=f"Generated {len(test_files)} test files with {total_cases} test cases",
         )
 
-        return AgentResult(
-            success=True,
-            output=output,
-            metrics={
-                "test_file_count": float(len(test_files)),
-                "total_test_cases": float(total_cases),
-                "line_coverage": coverage.line_coverage,
-                "branch_coverage": coverage.branch_coverage,
-            },
-        )
-
     def _extract_components(self, spec: Any, code_output: Any) -> list[dict[str, Any]]:
         components: list[dict[str, Any]] = []
-
         if isinstance(code_output, dict) and "files" in code_output:
             for f in code_output["files"]:
                 if isinstance(f, dict):
                     name = f.get("description", f.get("path", "Item"))
                     class_name = "".join(w.capitalize() for w in name.split() if w) or "Item"
                     resource = "_".join(w.lower() for w in name.split() if w) or "item"
-                    components.append({
-                        "class_name": class_name,
-                        "resource": resource,
-                        "sample_data": '{"id": "test-id", "name": "test-name"}',
-                    })
-
+                    components.append({"class_name": class_name, "resource": resource, "sample_data": '{"id": "test-id", "name": "test-name"}'})
         if not components:
-            components.append({
-                "class_name": "DefaultComponent",
-                "resource": "default_component",
-                "sample_data": '{"id": "test-id"}',
-            })
-
+            components.append({"class_name": "DefaultComponent", "resource": "default_component", "sample_data": '{"id": "test-id"}'})
         return components
 
     def _tool_search_test_patterns(self, query: str = "", **kwargs: Any) -> list[dict[str, Any]]:

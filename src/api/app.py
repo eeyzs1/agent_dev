@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -37,6 +38,13 @@ class AdaptDocumentInput(FastAPIModel if FastAPI is not None else object):
 class WorkflowRunInput(FastAPIModel if FastAPI is not None else object):
     workflow_id: str
     initial_context: dict[str, Any] | None = None
+
+
+class LLMConfigInput(FastAPIModel if FastAPI is not None else object):
+    provider: str = "anthropic"
+    api_key: str = ""
+    model: str = ""
+    base_url: str = ""
 
 
 class _ThreadSafeDocStore:
@@ -81,9 +89,13 @@ def create_app() -> Any:
         version="0.1.0",
     )
 
+    cors_origins = os.environ.get(
+        "CORS_ORIGINS",
+        "http://localhost:3000,http://localhost:5173",
+    )
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:3000", "http://localhost:5173"],
+        allow_origins=[o.strip() for o in cors_origins.split(",")],
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -389,17 +401,69 @@ def create_app() -> Any:
             "output": result.output,
             "errors": result.errors,
             "duration_seconds": result.duration_seconds,
+            "llm_used": result.llm_used,
+            "token_usage": result.token_usage,
         }
 
     @app.get("/api/v1/agents/types")
     def list_agent_types() -> list[dict[str, str]]:
         return [
+            {"type": "orchestrator", "description": "智能协调者（推荐入口）"},
             {"type": "requirement_analysis", "description": "需求分析Agent"},
             {"type": "code_generation", "description": "代码生成Agent"},
             {"type": "test_generation", "description": "测试生成Agent"},
             {"type": "code_review", "description": "代码审查Agent"},
             {"type": "collaboration", "description": "协作Agent"},
         ]
+
+    @app.post("/api/v1/pipeline/run")
+    def run_pipeline(input: dict[str, Any]) -> dict[str, Any]:
+        from src.agents.base import AgentContext
+        from src.agents.orchestrator import OrchestratorAgent
+
+        orchestrator = OrchestratorAgent(
+            llm_client=None,
+            metrics_collector=get_collector(),
+        )
+        ctx = AgentContext(
+            region=input.get("region", "default"),
+            tenant_id=input.get("tenant_id", ""),
+            user_id=input.get("user_id", ""),
+        )
+        result = orchestrator.run(input, ctx)
+        output = result.output
+        if hasattr(output, "to_dict"):
+            output = output.to_dict()
+        elif hasattr(output, "__dataclass_fields__"):
+            from dataclasses import asdict
+            output = asdict(output)
+        return {
+            "success": result.success,
+            "output": output,
+            "errors": result.errors,
+            "duration_seconds": result.duration_seconds,
+            "llm_used": result.llm_used,
+            "token_usage": result.token_usage,
+        }
+
+    @app.get("/api/v1/llm/status")
+    def get_llm_status() -> dict[str, Any]:
+        from src.infra.llm_client import get_default_llm_client
+        client = get_default_llm_client()
+        return client.get_stats()
+
+    @app.post("/api/v1/llm/configure")
+    def configure_llm(input: LLMConfigInput) -> dict[str, Any]:
+        if not input.api_key:
+            raise HTTPException(status_code=400, detail="api_key is required")
+        from src.infra.llm_client import configure_llm as _configure
+        client = _configure(input.provider, input.api_key, input.model, input.base_url)
+        return {
+            "configured": True,
+            "provider": client._config.provider,
+            "model": client._config.model,
+            "available": client.is_available(),
+        }
 
     @app.post("/api/v1/workflows/run")
     def run_workflow(input: WorkflowRunInput) -> dict[str, Any]:

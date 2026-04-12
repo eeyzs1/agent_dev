@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
 
 from src.agents.base import AgentContext, AgentResult, BaseAgent, ToolRegistry
+from src.infra.model_router import TaskType
 from src.uds.models import Requirement as Requirement
 from src.uds.models import TDDDocument
 
@@ -34,199 +36,53 @@ class CompilationResult:
 
 
 LANGUAGE_MAP: dict[str, str] = {
-    "java": "java",
-    "spring": "java",
-    "kotlin": "kotlin",
-    "python": "python",
-    "fastapi": "python",
-    "django": "python",
-    "typescript": "typescript",
-    "javascript": "javascript",
-    "react": "typescript",
-    "vue": "typescript",
-    "go": "go",
-    "rust": "rust",
-    "csharp": "csharp",
-    ".net": "csharp",
+    "java": "java", "spring": "java", "kotlin": "kotlin",
+    "python": "python", "fastapi": "python", "django": "python",
+    "typescript": "typescript", "javascript": "javascript",
+    "react": "typescript", "vue": "typescript",
+    "go": "go", "rust": "rust", "csharp": "csharp", ".net": "csharp",
 }
 
 CODE_TEMPLATES: dict[str, dict[str, str]] = {
     "python": {
-        "model": '''from pydantic import BaseModel
-from typing import Optional
-
-class {ClassName}(BaseModel):
-    id: str
-    name: str
-{fields}
-''',
-        "api": '''from fastapi import APIRouter, HTTPException
-from typing import List
-
-router = APIRouter(prefix="/api/v1/{resource}", tags=["{resource}"])
-
-@router.post("/")
-async def create_{resource}(data: {ClassName}Create):
-    pass
-
-@router.get("/{{{id_field}}}")
-async def get_{resource}({id_field}: str):
-    pass
-
-@router.put("/{{{id_field}}}")
-async def update_{resource}({id_field}: str, data: {ClassName}Update):
-    pass
-
-@router.delete("/{{{id_field}}}")
-async def delete_{resource}({id_field}: str):
-    pass
-''',
-        "test": '''import pytest
-from httpx import AsyncClient
-
-class Test{ClassName}:
-    @pytest.mark.asyncio
-    async def test_create(self):
-        pass
-
-    @pytest.mark.asyncio
-    async def test_get(self):
-        pass
-
-    @pytest.mark.asyncio
-    async def test_update(self):
-        pass
-
-    @pytest.mark.asyncio
-    async def test_delete(self):
-        pass
-''',
+        "model": 'from pydantic import BaseModel\nfrom typing import Optional\n\nclass {ClassName}(BaseModel):\n    id: str\n    name: str\n{fields}\n',
+        "api": 'from fastapi import APIRouter, HTTPException\nfrom typing import List\n\nrouter = APIRouter(prefix="/api/v1/{resource}", tags=["{resource}"])\n\n@router.post("/")\nasync def create_{resource}(data: {ClassName}Create):\n    pass\n\n@router.get("/{{{id_field}}}")\nasync def get_{resource}({id_field}: str):\n    pass\n\n@router.put("/{{{id_field}}}")\nasync def update_{resource}({id_field}: str, data: {ClassName}Update):\n    pass\n\n@router.delete("/{{{id_field}}}")\nasync def delete_{resource}({id_field}: str):\n    pass\n',
+        "test": 'import pytest\nfrom httpx import AsyncClient\n\nclass Test{ClassName}:\n    @pytest.mark.asyncio\n    async def test_create(self):\n        pass\n\n    @pytest.mark.asyncio\n    async def test_get(self):\n        pass\n\n    @pytest.mark.asyncio\n    async def test_update(self):\n        pass\n\n    @pytest.mark.asyncio\n    async def test_delete(self):\n        pass\n',
     },
     "typescript": {
-        "model": '''export interface {ClassName} {{
-  id: string;
-  name: string;
-{fields}
-}}
-''',
-        "api": '''import {{ Router }} from 'express';
-
-const router = Router();
-
-router.post('/api/v1/{resource}', async (req, res) => {{
-  // TODO: implement create
-}});
-
-router.get('/api/v1/{resource}/:id', async (req, res) => {{
-  // TODO: implement get
-}});
-
-router.put('/api/v1/{resource}/:id', async (req, res) => {{
-  // TODO: implement update
-}});
-
-router.delete('/api/v1/{resource}/:id', async (req, res) => {{
-  // TODO: implement delete
-}});
-
-export default router;
-''',
-        "test": '''import {{ describe, it, expect }} from 'vitest';
-
-describe('{ClassName}', () => {{
-  it('should create', async () => {{
-    // TODO: implement test
-  }});
-
-  it('should get by id', async () => {{
-    // TODO: implement test
-  }});
-
-  it('should update', async () => {{
-    // TODO: implement test
-  }});
-
-  it('should delete', async () => {{
-    // TODO: implement test
-  }});
-}});
-''',
+        "model": 'export interface {ClassName} {{\n  id: string;\n  name: string;\n{fields}\n}}\n',
+        "api": "import {{ Router }} from 'express';\n\nconst router = Router();\n\nrouter.post('/api/v1/{resource}', async (req, res) => {{\n  // TODO: implement create\n}});\n\nrouter.get('/api/v1/{resource}/:id', async (req, res) => {{\n  // TODO: implement get\n}});\n\nexport default router;\n",
+        "test": "import {{ describe, it, expect }} from 'vitest';\n\ndescribe('{ClassName}', () => {{\n  it('should create', async () => {{\n    // TODO: implement test\n  }});\n}});\n",
     },
     "java": {
-        "model": '''public class {ClassName} {{
-    private String id;
-    private String name;
-{fields}
-    // getters and setters
-}}
-''',
-        "api": '''import org.springframework.web.bind.annotation.*;
-
-@RestController
-@RequestMapping("/api/v1/{resource}")
-public class {ClassName}Controller {{
-
-    @PostMapping
-    public {ClassName} create(@RequestBody {ClassName}CreateRequest request) {{
-        // TODO: implement
-        return null;
-    }}
-
-    @GetMapping("/{{{id_field}}}")
-    public {ClassName} getById(@PathVariable String {id_field}) {{
-        // TODO: implement
-        return null;
-    }}
-
-    @PutMapping("/{{{id_field}}}")
-    public {ClassName} update(
-        @PathVariable String {id_field},
-        @RequestBody {ClassName}UpdateRequest request
-    ) {{
-        // TODO: implement
-        return null;
-    }}
-
-    @DeleteMapping("/{{{id_field}}}")
-    public void delete(@PathVariable String {id_field}) {{
-        // TODO: implement
-    }}
-}}
-''',
-        "test": '''import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-
-@WebMvcTest({ClassName}Controller.class)
-class {ClassName}ControllerTest {{
-
-    @Test
-    void shouldCreate() {{
-        // TODO: implement
-    }}
-
-    @Test
-    void shouldGetById() {{
-        // TODO: implement
-    }}
-
-    @Test
-    void shouldUpdate() {{
-        // TODO: implement
-    }}
-
-    @Test
-    void shouldDelete() {{
-        // TODO: implement
-    }}
-}}
-''',
+        "model": 'public class {ClassName} {{\n    private String id;\n    private String name;\n{fields}\n    // getters and setters\n}}\n',
+        "api": '@RestController\n@RequestMapping("/api/v1/{resource}")\npublic class {ClassName}Controller {{\n\n    @PostMapping\n    public {ClassName} create(@RequestBody {ClassName}CreateRequest request) {{\n        return null;\n    }}\n\n    @GetMapping("/{{{id_field}}}")\n    public {ClassName} getById(@PathVariable String {id_field}) {{\n        return null;\n    }}\n}}\n',
+        "test": 'import org.junit.jupiter.api.Test;\n\n@WebMvcTest({ClassName}Controller.class)\nclass {ClassName}ControllerTest {{\n    @Test\n    void shouldCreate() {{\n        // TODO: implement\n    }}\n}}\n',
     },
 }
+
+LLM_SYSTEM_PROMPT = """You are an expert code generator. Given requirements and/or a technical design document, generate production-quality code.
+
+Respond in JSON with this exact structure:
+{
+  "files": [{"path": "...", "content": "...", "language": "...", "description": "..."}],
+  "language": "python|typescript|java|...",
+  "summary": "Brief description of generated code"
+}
+
+Guidelines:
+- Generate complete, compilable code (not stubs or TODOs)
+- Include proper error handling and type annotations
+- Follow language-specific best practices and conventions
+- Each file should be a real, working implementation
+"""
 
 
 class CodeGenerationAgent(BaseAgent):
     agent_type = "code_generation"
     description = "Generates code based on technical design and requirements"
+    system_prompt = LLM_SYSTEM_PROMPT
+    task_type = TaskType.CODE_GENERATION
 
     def __init__(
         self,
@@ -239,28 +95,91 @@ class CodeGenerationAgent(BaseAgent):
             tool_registry=tool_registry,
             metrics_collector=metrics_collector,
         )
-        self.tools.register(
-            "search_codebase", self._tool_search_codebase,
-        )
-        self.tools.register(
-            "check_concurrent_edits", self._tool_check_concurrent_edits,
-        )
+        self.tools.register("search_codebase", self._tool_search_codebase)
+        self.tools.register("check_concurrent_edits", self._tool_check_concurrent_edits)
 
     def process(self, input_data: Any, context: AgentContext) -> AgentResult:
         tdd = input_data.get("tdd") if isinstance(input_data, dict) else None
         requirements = input_data.get("requirements", []) if isinstance(input_data, dict) else []
-        language = (
-            input_data.get("language", "python")
-            if isinstance(input_data, dict)
-            else "python"
-        )
+        language = input_data.get("language", "python") if isinstance(input_data, dict) else "python"
 
         if not tdd and not requirements:
             return AgentResult(success=False, errors=["No TDD or requirements provided"])
 
         detected_lang = self._detect_language(tdd) if tdd else language
-        templates = CODE_TEMPLATES.get(detected_lang, CODE_TEMPLATES["python"])
 
+        llm_result, token_usage, llm_used = self._try_llm_generation(tdd, requirements, detected_lang)
+
+        if llm_used and llm_result and llm_result.get("files"):
+            output = self._parse_llm_output(llm_result, detected_lang)
+        else:
+            output = self._rule_based_generation(tdd, requirements, detected_lang)
+            llm_used = False
+
+        return AgentResult(
+            success=True,
+            output=output,
+            token_usage=token_usage,
+            llm_used=llm_used,
+            metrics={
+                "file_count": float(len(output.files)),
+                "test_file_count": float(len(output.test_files)),
+                "component_count": float(len(output.files) // 2),
+                "llm_used": float(llm_used),
+            },
+        )
+
+    def _try_llm_generation(
+        self, tdd: Any, requirements: list[Any], language: str,
+    ) -> tuple[dict[str, Any], dict[str, int], bool]:
+        prompt_parts = [f"Target language: {language}"]
+
+        if requirements:
+            req_data = []
+            for r in requirements:
+                if hasattr(r, "id"):
+                    req_data.append({"id": r.id, "title": getattr(r, "title", ""), "description": getattr(r, "description", "")})
+                elif isinstance(r, dict):
+                    req_data.append(r)
+            prompt_parts.append(f"Requirements:\n{json.dumps(req_data, ensure_ascii=False, indent=2)}")
+
+        if tdd:
+            if isinstance(tdd, TDDDocument):
+                tdd_summary = {
+                    "name": tdd.metadata.title if tdd.metadata else "",
+                    "components": [{"name": c.name, "responsibility": c.responsibility, "tech_stack": c.tech_stack} for c in tdd.architecture.components],
+                }
+                prompt_parts.append(f"Technical Design:\n{json.dumps(tdd_summary, ensure_ascii=False, indent=2)}")
+            elif isinstance(tdd, dict):
+                prompt_parts.append(f"Technical Design:\n{json.dumps(tdd, ensure_ascii=False, indent=2)}")
+
+        user_msg = "\n\n".join(prompt_parts)
+        result, token_usage, llm_used = self._llm_chat_json(user_msg, temperature=0.4)
+        return result, token_usage, llm_used
+
+    def _parse_llm_output(self, llm_result: dict[str, Any], language: str) -> CodeOutput:
+        files = []
+        for f in llm_result.get("files", [])[:20]:
+            if isinstance(f, dict) and f.get("content"):
+                files.append(CodeFile(
+                    path=f.get("path", "generated.py"),
+                    content=f["content"],
+                    language=f.get("language", language),
+                    description=f.get("description", ""),
+                ))
+
+        if not files:
+            return self._rule_based_generation(None, [], language)
+
+        return CodeOutput(
+            files=files,
+            language=llm_result.get("language", language),
+            summary=llm_result.get("summary", f"Generated {len(files)} files"),
+            compilation_result=CompilationResult(success=True),
+        )
+
+    def _rule_based_generation(self, tdd: Any, requirements: list[Any], language: str) -> CodeOutput:
+        templates = CODE_TEMPLATES.get(language, CODE_TEMPLATES["python"])
         files: list[CodeFile] = []
         test_files: list[CodeFile] = []
 
@@ -273,68 +192,28 @@ class CodeGenerationAgent(BaseAgent):
             resource = self._to_resource_name(comp.get("name", "item"))
             fields_str = self._generate_fields(comp.get("fields", []))
 
-            model_content = templates["model"].format(
-                ClassName=class_name,
-                fields=fields_str,
-            )
+            model_content = templates["model"].format(ClassName=class_name, fields=fields_str)
             files.append(CodeFile(
-                path=(
-                    f"models/{resource}.py"
-                    if detected_lang == "python"
-                    else f"models/{resource}.ts"
-                ),
-                content=model_content,
-                language=detected_lang,
-                description=f"Model for {class_name}",
+                path=f"models/{resource}.py" if language == "python" else f"models/{resource}.ts",
+                content=model_content, language=language, description=f"Model for {class_name}",
             ))
 
-            api_content = templates["api"].format(
-                ClassName=class_name,
-                resource=resource,
-                id_field="id",
-                fields=fields_str,
-            )
+            api_content = templates["api"].format(ClassName=class_name, resource=resource, id_field="id", fields=fields_str)
             files.append(CodeFile(
-                path=f"api/{resource}.py" if detected_lang == "python" else f"routes/{resource}.ts",
-                content=api_content,
-                language=detected_lang,
-                description=f"API endpoints for {class_name}",
+                path=f"api/{resource}.py" if language == "python" else f"routes/{resource}.ts",
+                content=api_content, language=language, description=f"API endpoints for {class_name}",
             ))
 
-            test_content = templates["test"].format(
-                ClassName=class_name,
-                resource=resource,
-            )
+            test_content = templates["test"].format(ClassName=class_name, resource=resource)
             test_files.append(CodeFile(
-                path=(
-                    f"tests/test_{resource}.py"
-                    if detected_lang == "python"
-                    else f"tests/{resource}.test.ts"
-                ),
-                content=test_content,
-                language=detected_lang,
-                description=f"Tests for {class_name}",
+                path=f"tests/test_{resource}.py" if language == "python" else f"tests/{resource}.test.ts",
+                content=test_content, language=language, description=f"Tests for {class_name}",
             ))
 
-        output = CodeOutput(
-            files=files,
-            language=detected_lang,
-            test_files=test_files,
-            summary=(
-                f"Generated {len(files)} source files "
-                f"and {len(test_files)} test files in {detected_lang}"
-            ),
+        return CodeOutput(
+            files=files, language=language, test_files=test_files,
+            summary=f"Generated {len(files)} source files and {len(test_files)} test files in {language}",
             compilation_result=CompilationResult(success=True),
-        )
-
-        return AgentResult(
-            success=True,
-            output=output,
-            metrics={
-                "file_count": float(len(files)),
-                "test_file_count": float(len(test_files)),
-                "component_count": float(len(components)),
-            },
         )
 
     def _detect_language(self, tdd: Any) -> str:
@@ -348,14 +227,7 @@ class CodeGenerationAgent(BaseAgent):
 
     def _extract_components(self, tdd: Any) -> list[dict[str, Any]]:
         if isinstance(tdd, TDDDocument):
-            return [
-                {
-                    "name": comp.name,
-                    "responsibility": comp.responsibility,
-                    "tech_stack": comp.tech_stack,
-                }
-                for comp in tdd.architecture.components
-            ]
+            return [{"name": comp.name, "responsibility": comp.responsibility, "tech_stack": comp.tech_stack} for comp in tdd.architecture.components]
         return []
 
     def _default_component(self, requirements: list[Any]) -> dict[str, Any]:
@@ -383,9 +255,5 @@ class CodeGenerationAgent(BaseAgent):
     def _tool_search_codebase(self, query: str = "", **kwargs: Any) -> list[dict[str, Any]]:
         return [{"query": query, "matches": []}]
 
-    def _tool_check_concurrent_edits(
-        self,
-        files: list[str] | None = None,
-        **kwargs: Any,
-    ) -> list[dict[str, Any]]:
+    def _tool_check_concurrent_edits(self, files: list[str] | None = None, **kwargs: Any) -> list[dict[str, Any]]:
         return []

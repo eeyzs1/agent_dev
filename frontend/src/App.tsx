@@ -4,8 +4,9 @@ import { MetricsDashboard } from './components/MetricsPanel';
 import { AlertPanel, AlertSummaryBar } from './components/AlertPanel';
 import { HealthPanel } from './components/HealthPanel';
 import { EventChart } from './components/EventChart';
+import { AgentPanel } from './components/AgentPanel';
 
-type TabId = 'overview' | 'efficiency' | 'quality' | 'collaboration' | 'adoption' | 'alerts' | 'health';
+type TabId = 'overview' | 'efficiency' | 'quality' | 'collaboration' | 'adoption' | 'alerts' | 'health' | 'agents';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'overview', label: '总览' },
@@ -13,6 +14,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'quality', label: '质量' },
   { id: 'collaboration', label: '协作' },
   { id: 'adoption', label: '采纳' },
+  { id: 'agents', label: 'Agent' },
   { id: 'alerts', label: '告警' },
   { id: 'health', label: '健康' },
 ];
@@ -100,9 +102,14 @@ export default function App() {
             </div>
           )}
 
-          {activeTab === 'efficiency' && (
+          {(activeTab === 'efficiency' || activeTab === 'quality' || activeTab === 'collaboration' || activeTab === 'adoption') && (
             <div>
-              <h3 style={{ fontSize: 16, fontWeight: 600, marginBottom: 12, color: '#1f2937' }}>效率指标</h3>
+              <h3 style={{ fontSize: 16, fontWeight: 600, marginBottom: 12, color: '#1f2937' }}>
+                {activeTab === 'efficiency' && '效率指标'}
+                {activeTab === 'quality' && '质量指标'}
+                {activeTab === 'collaboration' && '协作指标'}
+                {activeTab === 'adoption' && '采纳指标'}
+              </h3>
               <MetricsDashboard
                 efficiency={snapshot.efficiency}
                 quality={snapshot.quality}
@@ -112,41 +119,7 @@ export default function App() {
             </div>
           )}
 
-          {activeTab === 'quality' && (
-            <div>
-              <h3 style={{ fontSize: 16, fontWeight: 600, marginBottom: 12, color: '#1f2937' }}>质量指标</h3>
-              <MetricsDashboard
-                efficiency={snapshot.efficiency}
-                quality={snapshot.quality}
-                collaboration={snapshot.collaboration}
-                adoption={snapshot.adoption}
-              />
-            </div>
-          )}
-
-          {activeTab === 'collaboration' && (
-            <div>
-              <h3 style={{ fontSize: 16, fontWeight: 600, marginBottom: 12, color: '#1f2937' }}>协作指标</h3>
-              <MetricsDashboard
-                efficiency={snapshot.efficiency}
-                quality={snapshot.quality}
-                collaboration={snapshot.collaboration}
-                adoption={snapshot.adoption}
-              />
-            </div>
-          )}
-
-          {activeTab === 'adoption' && (
-            <div>
-              <h3 style={{ fontSize: 16, fontWeight: 600, marginBottom: 12, color: '#1f2937' }}>采纳指标</h3>
-              <MetricsDashboard
-                efficiency={snapshot.efficiency}
-                quality={snapshot.quality}
-                collaboration={snapshot.collaboration}
-                adoption={snapshot.adoption}
-              />
-            </div>
-          )}
+          {activeTab === 'agents' && <AgentPanel />}
 
           {activeTab === 'alerts' && (
             <div>

@@ -17,6 +17,7 @@ class TaskType(StrEnum):
     TEST_GENERATION = "test_generation"
     CODE_REVIEW = "code_review"
     DOCUMENT_ENHANCEMENT = "document_enhancement"
+    WORKFLOW_ORCHESTRATION = "workflow_orchestration"
     GENERAL_QA = "general_qa"
 
 

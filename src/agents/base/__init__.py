@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import time
 import uuid
 from abc import ABC, abstractmethod
@@ -8,6 +9,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from src.infra.model_router import DataSensitivity, TaskType
 from src.metrics.collector import MetricEventType, MetricsCollector, get_default_collector
 
 
@@ -47,6 +49,7 @@ class AgentResult:
     completed_at: float = 0.0
     token_usage: dict[str, int] = field(default_factory=dict)
     status: AgentStatus = AgentStatus.COMPLETED
+    llm_used: bool = False
 
     @property
     def duration_seconds(self) -> float:
@@ -81,6 +84,8 @@ class ToolRegistry:
 class BaseAgent(ABC):
     agent_type: str = "base"
     description: str = ""
+    system_prompt: str = ""
+    task_type: TaskType = TaskType.GENERAL_QA
 
     def __init__(
         self,
@@ -115,6 +120,70 @@ class BaseAgent(ABC):
     @abstractmethod
     def process(self, input_data: Any, context: AgentContext) -> AgentResult:
         pass
+
+    def _llm_chat(
+        self,
+        user_message: str,
+        system: str = "",
+        max_tokens: int = 4096,
+        temperature: float = 0.7,
+    ) -> tuple[str, dict[str, int], bool]:
+        from src.infra.llm_client import LLMClient, LLMMessage, get_default_llm_client
+
+        client = self.llm_client or get_default_llm_client()
+        if not isinstance(client, LLMClient):
+            return "", {}, False
+
+        if not client.is_available():
+            return "", {}, False
+
+        messages = [LLMMessage(role="user", content=user_message)]
+        sys_prompt = system or self.system_prompt
+
+        response = client.chat(
+            messages,
+            system=sys_prompt,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            task_type=self.task_type,
+        )
+
+        token_usage = {
+            "input_tokens": response.input_tokens,
+            "output_tokens": response.output_tokens,
+        }
+
+        return response.content, token_usage, True
+
+    def _llm_chat_json(
+        self,
+        user_message: str,
+        system: str = "",
+        max_tokens: int = 4096,
+        temperature: float = 0.3,
+    ) -> tuple[dict[str, Any], dict[str, int], bool]:
+        from src.infra.llm_client import LLMClient, LLMMessage, get_default_llm_client
+
+        client = self.llm_client or get_default_llm_client()
+        if not isinstance(client, LLMClient):
+            return {}, {}, False
+
+        if not client.is_available():
+            return {}, {}, False
+
+        messages = [LLMMessage(role="user", content=user_message)]
+        sys_prompt = system or self.system_prompt
+
+        result = client.chat_json(
+            messages,
+            system=sys_prompt,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            task_type=self.task_type,
+        )
+
+        token_usage = {}
+        return result, token_usage, True
 
     def _emit_metric(
         self,
@@ -155,24 +224,23 @@ class BaseAgent(ABC):
             self._result = result
             self._status = result.status
 
-            if result.success:
-                self._emit_metric(
-                    MetricEventType.AGENT_TASK_COMPLETED,
-                    task_id=self._context.task_id,
-                    workflow_id=self._context.workflow_id,
-                    region=self._context.region,
-                    tenant_id=self._context.tenant_id,
-                    data={"duration_seconds": result.duration_seconds},
-                )
-            else:
-                self._emit_metric(
-                    MetricEventType.AGENT_TASK_FAILED,
-                    task_id=self._context.task_id,
-                    workflow_id=self._context.workflow_id,
-                    region=self._context.region,
-                    tenant_id=self._context.tenant_id,
-                    data={"errors": result.errors, "duration_seconds": result.duration_seconds},
-                )
+            event_type = (
+                MetricEventType.AGENT_TASK_COMPLETED
+                if result.success
+                else MetricEventType.AGENT_TASK_FAILED
+            )
+            data = {"duration_seconds": result.duration_seconds, "llm_used": result.llm_used}
+            if not result.success:
+                data["errors"] = result.errors
+
+            self._emit_metric(
+                event_type,
+                task_id=self._context.task_id,
+                workflow_id=self._context.workflow_id,
+                region=self._context.region,
+                tenant_id=self._context.tenant_id,
+                data=data,
+            )
 
             return result
         except Exception as e:
